@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#111522">
     <meta
       name="description"
-      content="Orrery Alembic — a quiet puzzle among the stars."
+      content="Orrery Alembic — a celestial puzzle in a steampunk laboratory."
     >
     <title>Orrery Alembic</title>
     <link rel="stylesheet" href="style.css">
@@ -24,20 +24,103 @@
 
       <section class="game-panel" aria-label="Game board">
         <div class="board-heading">
-          <h2>Arrange the spheres</h2>
-          <p>Find harmony in the moving heavens.</p>
+          <div>
+            <p class="eyebrow">The observatory</p>
+            <h2>The First Alignment</h2>
+          </div>
+          <span class="machine-status" id="machine-status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="machine-status-text">Standby</span>
+          </span>
         </div>
+
+        <section class="game-hud" aria-label="Current game status">
+          <div class="hud-card level-card">
+            <span class="hud-label">Current level</span>
+            <strong><span class="level-number">01</span> <span class="level-name">The First Alignment</span></strong>
+          </div>
+          <div class="hud-card objective-card">
+            <span class="hud-label">Objective</span>
+            <strong id="objective-value">Warm the flask to 72°C.</strong>
+            <span class="hud-caption" id="objective-caption">Target range: 70–74°C</span>
+          </div>
+          <div class="hud-card temperature-card">
+            <span class="hud-label">Flask temperature</span>
+            <strong class="metric-value"><span id="temperature-value">20</span><span class="metric-unit">°C</span></strong>
+            <div class="temperature-track" role="meter" aria-label="Flask temperature" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20">
+              <span id="temperature-fill"></span>
+              <i class="temperature-target" aria-hidden="true"></i>
+            </div>
+          </div>
+          <div class="hud-card elixir-card">
+            <span class="hud-label">Elixir collected</span>
+            <strong class="metric-value"><span id="elixir-count">0</span><span class="metric-unit">/ 3</span></strong>
+            <span class="elixir-pips" aria-hidden="true">
+              <i></i><i></i><i></i>
+            </span>
+          </div>
+          <div class="hud-card timer-card">
+            <span class="hud-label">Experiment time</span>
+            <strong class="metric-value"><time id="game-timer">00:00</time></strong>
+          </div>
+        </section>
+
+        <div class="control-bar" aria-label="Game controls">
+          <div class="temperature-controls" aria-label="Flask temperature controls">
+            <button class="control-button secondary" id="cool-button" type="button" disabled>
+              Cool <span aria-hidden="true">−</span>4°
+            </button>
+            <button class="control-button secondary" id="heat-button" type="button" disabled>
+              Heat <span aria-hidden="true">+</span>4°
+            </button>
+          </div>
+          <button class="control-button collect-button" id="collect-button" type="button" disabled>
+            <span aria-hidden="true">✦</span> Collect elixir
+          </button>
+          <div class="utility-controls">
+            <button class="control-button utility-button" id="instructions-button" type="button" aria-expanded="false" aria-controls="instructions-panel">
+              Instructions
+            </button>
+            <button class="control-button utility-button pause-button" id="pause-button" type="button" disabled>
+              Pause
+            </button>
+          </div>
+        </div>
+
+        <section class="instructions-panel" id="instructions-panel" aria-labelledby="instructions-title" hidden>
+          <div>
+            <p class="eyebrow">Field notes</p>
+            <h3 id="instructions-title">How to play</h3>
+          </div>
+          <ol>
+            <li>Begin the experiment to start the clockwork.</li>
+            <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
+            <li>When the temperature is between <strong>70°C and 74°C</strong>, collect three elixir drops.</li>
+          </ol>
+        </section>
+
         <div class="canvas-frame">
           <canvas
             id="game-canvas"
-            aria-label="Orrery Alembic puzzle game board"
+            aria-label="Steampunk celestial laboratory with an animated orrery"
             role="img"
           >
             Your browser does not support HTML Canvas.
           </canvas>
+          <div class="game-overlay" id="game-overlay" role="dialog" aria-labelledby="overlay-title">
+            <div class="overlay-card">
+              <p class="eyebrow" id="overlay-eyebrow">A new experiment</p>
+              <h3 id="overlay-title">The First Alignment</h3>
+              <p id="overlay-description">Warm the flask to 72°C, then gather three drops of celestial elixir.</p>
+              <button class="control-button collect-button overlay-action" id="overlay-action" type="button">
+                Begin experiment
+              </button>
+            </div>
+          </div>
         </div>
+
         <footer class="game-footer">
-          <span class="game-status"><span class="status-dot"></span> A new orbit awaits</span>
+          <span class="game-message" id="game-message" role="status" aria-live="polite">The laboratory is ready.</span>
           <span class="footer-hint">The observatory is yours to explore</span>
         </footer>
       </section>

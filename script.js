@@ -2,13 +2,49 @@
 
 const canvas = document.querySelector("#game-canvas");
 const context = canvas.getContext("2d");
+const gameElements = {
+  status: document.querySelector("#machine-status"),
+  statusText: document.querySelector("#machine-status-text"),
+  objective: document.querySelector("#objective-value"),
+  objectiveCaption: document.querySelector("#objective-caption"),
+  temperature: document.querySelector("#temperature-value"),
+  temperatureMeter: document.querySelector(".temperature-track"),
+  temperatureFill: document.querySelector("#temperature-fill"),
+  elixirCount: document.querySelector("#elixir-count"),
+  elixirPips: document.querySelectorAll(".elixir-pips i"),
+  timer: document.querySelector("#game-timer"),
+  message: document.querySelector("#game-message"),
+  heatButton: document.querySelector("#heat-button"),
+  coolButton: document.querySelector("#cool-button"),
+  collectButton: document.querySelector("#collect-button"),
+  pauseButton: document.querySelector("#pause-button"),
+  instructionsButton: document.querySelector("#instructions-button"),
+  instructionsPanel: document.querySelector("#instructions-panel"),
+  overlay: document.querySelector("#game-overlay"),
+  overlayEyebrow: document.querySelector("#overlay-eyebrow"),
+  overlayTitle: document.querySelector("#overlay-title"),
+  overlayDescription: document.querySelector("#overlay-description"),
+  overlayAction: document.querySelector("#overlay-action")
+};
 const scene = {
   width: 0,
   height: 0,
   elapsed: 0
 };
+const gameState = {
+  started: false,
+  paused: false,
+  completed: false,
+  temperature: 20,
+  elixirs: 0,
+  elapsed: 0,
+  lastDisplayedSecond: -1
+};
 
 const orbitRadii = [0.19, 0.3, 0.41];
+const targetTemperature = 72;
+const targetTolerance = 2;
+const requiredElixirs = 3;
 
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
@@ -24,7 +60,182 @@ function resizeCanvas() {
 }
 
 function update(deltaTime) {
-  scene.elapsed += deltaTime;
+  if (!gameState.paused) scene.elapsed += deltaTime;
+  if (gameState.started && !gameState.paused && !gameState.completed) {
+    gameState.elapsed += deltaTime;
+    const displayedSecond = Math.floor(gameState.elapsed);
+    if (displayedSecond !== gameState.lastDisplayedSecond) {
+      gameState.lastDisplayedSecond = displayedSecond;
+      updateHud();
+    }
+  }
+}
+
+function isTemperatureReady() {
+  return Math.abs(gameState.temperature - targetTemperature) <= targetTolerance;
+}
+
+function isGameActive() {
+  return gameState.started && !gameState.paused && !gameState.completed;
+}
+
+function getObjectiveText(ready) {
+  if (ready) {
+    const remaining = requiredElixirs - gameState.elixirs;
+    return `Collect ${remaining} more elixir drop${remaining === 1 ? "" : "s"}.`;
+  }
+  return gameState.temperature > targetTemperature + targetTolerance
+    ? `Cool the flask to ${targetTemperature}°C.`
+    : `Warm the flask to ${targetTemperature}°C.`;
+}
+
+function formatTime(seconds) {
+  const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
+  const remainingSeconds = Math.floor(seconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${remainingSeconds}`;
+}
+
+function updateHud() {
+  const ready = isTemperatureReady();
+  const complete = gameState.completed;
+  gameElements.temperature.textContent = gameState.temperature;
+  gameElements.temperatureMeter.setAttribute("aria-valuenow", gameState.temperature);
+  gameElements.temperatureFill.style.width = `${gameState.temperature}%`;
+  gameElements.elixirCount.textContent = gameState.elixirs;
+  gameElements.timer.textContent = formatTime(gameState.elapsed);
+  gameElements.elixirPips.forEach((pip, index) => {
+    pip.classList.toggle("is-collected", index < gameState.elixirs);
+  });
+
+  if (complete) {
+    gameElements.objective.textContent = "The elixir is balanced. Study complete.";
+    gameElements.objectiveCaption.textContent = "All three drops collected";
+    gameElements.statusText.textContent = "Study complete";
+    gameElements.status.dataset.state = "complete";
+  } else if (gameState.paused) {
+    gameElements.objective.textContent = getObjectiveText(ready);
+    gameElements.objectiveCaption.textContent = "Experiment paused";
+    gameElements.statusText.textContent = "Paused";
+    gameElements.status.dataset.state = "paused";
+  } else if (!gameState.started) {
+    gameElements.objective.textContent = `Warm the flask to ${targetTemperature}°C.`;
+    gameElements.objectiveCaption.textContent = `Target range: ${targetTemperature - targetTolerance}–${targetTemperature + targetTolerance}°C`;
+    gameElements.statusText.textContent = "Standby";
+    gameElements.status.dataset.state = "idle";
+  } else {
+    gameElements.objective.textContent = getObjectiveText(ready);
+    gameElements.objectiveCaption.textContent = ready
+      ? "The flask is in its golden range"
+      : `Target range: ${targetTemperature - targetTolerance}–${targetTemperature + targetTolerance}°C`;
+    gameElements.statusText.textContent = ready
+      ? "Ready to distill"
+      : gameState.temperature > targetTemperature + targetTolerance
+        ? "Cooling required"
+        : "Warming";
+    gameElements.status.dataset.state = "active";
+  }
+
+  gameElements.heatButton.disabled = !isGameActive() || gameState.temperature >= 100;
+  gameElements.coolButton.disabled = !isGameActive() || gameState.temperature <= 0;
+  gameElements.collectButton.disabled = !isGameActive() || !ready || gameState.elixirs >= requiredElixirs;
+  gameElements.pauseButton.disabled = !gameState.started || complete;
+  gameElements.pauseButton.textContent = gameState.paused ? "Resume" : "Pause";
+}
+
+function showOverlay(mode) {
+  const copy = {
+    paused: {
+      eyebrow: "Clockwork suspended",
+      title: "Experiment paused",
+      description: "Take a moment. Your temperature, elixir progress, and timer are preserved.",
+      action: "Resume experiment"
+    },
+    complete: {
+      eyebrow: "A successful distillation",
+      title: "Study complete",
+      description: "The three drops are aligned. Begin another experiment whenever you are ready.",
+      action: "Run experiment again"
+    }
+  }[mode];
+
+  gameElements.overlayEyebrow.textContent = copy.eyebrow;
+  gameElements.overlayTitle.textContent = copy.title;
+  gameElements.overlayDescription.textContent = copy.description;
+  gameElements.overlayAction.textContent = copy.action;
+  gameElements.overlay.hidden = false;
+  gameElements.overlayAction.focus();
+}
+
+function startExperiment() {
+  gameState.started = true;
+  gameState.paused = false;
+  gameState.completed = false;
+  gameState.temperature = 20;
+  gameState.elixirs = 0;
+  gameState.elapsed = 0;
+  gameState.lastDisplayedSecond = -1;
+  gameElements.overlay.hidden = true;
+  gameElements.message.textContent = "The clockwork is turning. Tune the flask.";
+  updateHud();
+  gameElements.pauseButton.focus();
+}
+
+function handleOverlayAction() {
+  if (gameState.paused) {
+    togglePause();
+    return;
+  }
+
+  startExperiment();
+}
+
+function togglePause() {
+  if (!gameState.started || gameState.completed) return;
+
+  gameState.paused = !gameState.paused;
+  gameElements.message.textContent = gameState.paused
+    ? "Experiment paused."
+    : "Experiment resumed.";
+  updateHud();
+
+  if (gameState.paused) {
+    showOverlay("paused");
+  } else {
+    gameElements.overlay.hidden = true;
+    gameElements.pauseButton.focus();
+  }
+}
+
+function adjustTemperature(amount) {
+  if (!isGameActive()) return;
+
+  gameState.temperature = Math.max(0, Math.min(100, gameState.temperature + amount));
+  gameElements.message.textContent = `Flask temperature: ${gameState.temperature}°C.`;
+  updateHud();
+}
+
+function collectElixir() {
+  if (!isGameActive() || !isTemperatureReady() || gameState.elixirs >= requiredElixirs) return;
+
+  gameState.elixirs += 1;
+  gameElements.message.textContent = `Elixir gathered: ${gameState.elixirs} of ${requiredElixirs}.`;
+  if (gameState.elixirs === requiredElixirs) {
+    gameState.completed = true;
+    gameElements.message.textContent = "The first alignment is complete.";
+    updateHud();
+    showOverlay("complete");
+    return;
+  }
+
+  updateHud();
+}
+
+function getLiquidColor(temperature) {
+  const warmth = Math.max(0, Math.min(temperature / 100, 1));
+  const red = Math.round(70 + 148 * warmth);
+  const green = Math.round(202 - 90 * warmth);
+  const blue = Math.round(176 - 105 * warmth);
+  return `rgba(${red}, ${green}, ${blue}, 0.84)`;
 }
 
 function drawBackground(width, height) {
@@ -481,7 +692,7 @@ function render() {
   drawGear(width * 0.85, height * 0.55, 30 * scale, 10, elapsed * 0.14, scale);
 
   drawOrrery(width, height, scale, elapsed);
-  drawFlask(width * 0.29, height * 0.49, 66 * scale, "rgba(70, 202, 176, 0.8)", elapsed, scale);
+  drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale);
   drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale);
 
   drawWalkway(width, height, scale);
@@ -497,6 +708,18 @@ function gameLoop(timestamp) {
   window.requestAnimationFrame(gameLoop);
 }
 
+gameElements.heatButton.addEventListener("click", () => adjustTemperature(4));
+gameElements.coolButton.addEventListener("click", () => adjustTemperature(-4));
+gameElements.collectButton.addEventListener("click", collectElixir);
+gameElements.pauseButton.addEventListener("click", togglePause);
+gameElements.overlayAction.addEventListener("click", handleOverlayAction);
+gameElements.instructionsButton.addEventListener("click", () => {
+  const isExpanded = gameElements.instructionsButton.getAttribute("aria-expanded") === "true";
+  gameElements.instructionsButton.setAttribute("aria-expanded", String(!isExpanded));
+  gameElements.instructionsPanel.hidden = isExpanded;
+});
+
+updateHud();
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
 window.requestAnimationFrame(gameLoop);
