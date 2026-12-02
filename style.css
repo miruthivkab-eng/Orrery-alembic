@@ -744,6 +744,18 @@ body {
   margin: 5px 0 0;
   color: #989eae;
   font-size: 0.7rem;
+  line-height: 1.55;
+}
+
+.keyboard-hint kbd {
+  padding: 1px 3px;
+  border: 1px solid rgba(195, 176, 140, 0.2);
+  border-radius: 3px;
+  background: rgba(14, 18, 28, 0.64);
+  color: #e4bd7b;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .arm-controls-options {
