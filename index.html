@@ -88,6 +88,28 @@
           </div>
         </div>
 
+        <section class="arm-controls" aria-label="Orrery arm controls">
+          <div class="arm-controls-copy">
+            <p class="eyebrow">Manual alignment</p>
+            <h3>Epicycle arms</h3>
+            <p>Drag a brass arm, or select one and use the arrow keys or A/D.</p>
+          </div>
+          <div class="arm-controls-options">
+            <div class="arm-selectors" role="group" aria-label="Select an arm">
+              <button class="arm-select is-selected" type="button" data-arm-index="0" aria-pressed="true" disabled>
+                <kbd>1</kbd> Inner
+              </button>
+              <button class="arm-select" type="button" data-arm-index="1" aria-pressed="false" disabled>
+                <kbd>2</kbd> Middle
+              </button>
+              <button class="arm-select" type="button" data-arm-index="2" aria-pressed="false" disabled>
+                <kbd>3</kbd> Outer
+              </button>
+            </div>
+            <output class="arm-angle-readout" id="arm-angle-readout">Arm I · 280°</output>
+          </div>
+        </section>
+
         <section class="instructions-panel" id="instructions-panel" aria-labelledby="instructions-title" hidden>
           <div>
             <p class="eyebrow">Field notes</p>
@@ -98,6 +120,7 @@
             <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
             <li>When the flask is in its golden range, collect three elixir drops.</li>
             <li>A temperature of <strong>100°C</strong> overheats the flask and ends the run.</li>
+            <li>Drag an orrery arm or press <strong>1–3</strong> to select one and <strong>←/→</strong> or <strong>A/D</strong> to rotate it.</li>
           </ol>
         </section>
 

@@ -24,6 +24,8 @@ const gameElements = {
   coolButton: document.querySelector("#cool-button"),
   collectButton: document.querySelector("#collect-button"),
   pauseButton: document.querySelector("#pause-button"),
+  armButtons: document.querySelectorAll(".arm-select"),
+  armAngleReadout: document.querySelector("#arm-angle-readout"),
   instructionsButton: document.querySelector("#instructions-button"),
   instructionsPanel: document.querySelector("#instructions-panel"),
   overlay: document.querySelector("#game-overlay"),
@@ -50,6 +52,7 @@ const levels = [
   { name: "Mercury's Bloom", targetTemperature: 56, requiredElixirs: 3 },
   { name: "The Gilded Eclipse", targetTemperature: 84, requiredElixirs: 3 }
 ];
+const toRadians = (degrees) => degrees * Math.PI / 180;
 const validTransitions = {
   [GAME_STATES.MENU]: [GAME_STATES.PLAYING],
   [GAME_STATES.PLAYING]: [
@@ -72,6 +75,39 @@ const gameState = {
     levelsCompleted: 0,
     totalElixirs: 0
   },
+  arms: [
+    {
+      label: "I",
+      angle: toRadians(-80),
+      targetAngle: toRadians(-80),
+      minAngle: toRadians(-150),
+      maxAngle: toRadians(-10),
+      length: 0.54,
+      color: "#7fc8c0"
+    },
+    {
+      label: "II",
+      angle: toRadians(45),
+      targetAngle: toRadians(45),
+      minAngle: toRadians(-25),
+      maxAngle: toRadians(115),
+      length: 0.77,
+      color: "#e5bd73"
+    },
+    {
+      label: "III",
+      angle: toRadians(165),
+      targetAngle: toRadians(165),
+      minAngle: toRadians(95),
+      maxAngle: toRadians(235),
+      length: 0.98,
+      color: "#d78569"
+    }
+  ],
+  selectedArm: 0,
+  draggingArm: null,
+  draggingPointerId: null,
+  lastDisplayedArmAngle: null,
   lastDisplayedSecond: -1,
   lastFrameTimestamp: null,
   animationFrameId: null
@@ -80,6 +116,8 @@ const gameState = {
 const orbitRadii = [0.19, 0.3, 0.41];
 const targetTolerance = 2;
 const maxTemperature = 100;
+const armRotationStep = toRadians(5);
+const armRotationSpeed = 10;
 
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
@@ -97,7 +135,14 @@ function resizeCanvas() {
 function update(deltaTime) {
   if (gameState.state !== GAME_STATES.PAUSED) scene.elapsed += deltaTime;
   if (gameState.state === GAME_STATES.PLAYING) {
+    gameState.arms.forEach((arm) => {
+      const difference = arm.targetAngle - arm.angle;
+      arm.angle = Math.abs(difference) < 0.0005
+        ? arm.targetAngle
+        : arm.angle + difference * Math.min(deltaTime * armRotationSpeed, 1);
+    });
     gameState.elapsed += deltaTime;
+    updateArmControls();
     const displayedSecond = Math.floor(gameState.elapsed);
     if (displayedSecond !== gameState.lastDisplayedSecond) {
       gameState.lastDisplayedSecond = displayedSecond;
@@ -116,6 +161,103 @@ function isTemperatureReady() {
 
 function isGameActive() {
   return gameState.state === GAME_STATES.PLAYING;
+}
+
+function formatArmAngle(angle) {
+  const degrees = Math.round(angle * 180 / Math.PI);
+  return ((degrees % 360) + 360) % 360;
+}
+
+function updateArmControls() {
+  const selectedArm = gameState.arms[gameState.selectedArm];
+  const angleLabel = `Arm ${selectedArm.label} · ${formatArmAngle(selectedArm.angle)}° · Limits ${Math.round(selectedArm.minAngle * 180 / Math.PI)}°–${Math.round(selectedArm.maxAngle * 180 / Math.PI)}°`;
+
+  if (gameState.lastDisplayedArmAngle !== angleLabel) {
+    gameElements.armAngleReadout.textContent = angleLabel;
+    gameState.lastDisplayedArmAngle = angleLabel;
+  }
+
+  gameElements.armButtons.forEach((button, index) => {
+    const isSelected = index === gameState.selectedArm;
+    button.classList.toggle("is-selected", isSelected);
+    button.setAttribute("aria-pressed", String(isSelected));
+    button.disabled = !isGameActive();
+  });
+}
+
+function selectArm(index) {
+  if (!isGameActive() || index < 0 || index >= gameState.arms.length) return;
+
+  gameState.selectedArm = index;
+  gameState.lastDisplayedArmAngle = null;
+  updateArmControls();
+}
+
+function setArmTarget(index, angle) {
+  const arm = gameState.arms[index];
+  let adjustedAngle = angle;
+  if (arm.maxAngle > Math.PI && adjustedAngle < 0) adjustedAngle += Math.PI * 2;
+  arm.targetAngle = Math.max(arm.minAngle, Math.min(arm.maxAngle, adjustedAngle));
+  updateArmControls();
+}
+
+function getOrreryGeometry() {
+  return {
+    centerX: scene.width * 0.5,
+    centerY: scene.height * 0.405,
+    armRadius: Math.min(scene.width * 0.31, scene.height * 0.48)
+  };
+}
+
+function getArmEndpoint(arm, angle, geometry) {
+  const radius = geometry.armRadius * arm.length;
+  return {
+    x: geometry.centerX + Math.cos(angle) * radius,
+    y: geometry.centerY + Math.sin(angle) * radius
+  };
+}
+
+function getCanvasPoint(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - bounds.left) * (scene.width / bounds.width),
+    y: (event.clientY - bounds.top) * (scene.height / bounds.height)
+  };
+}
+
+function distanceToSegment(point, start, end) {
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  const lengthSquared = deltaX * deltaX + deltaY * deltaY;
+  const projection = lengthSquared === 0
+    ? 0
+    : Math.max(0, Math.min(1, ((point.x - start.x) * deltaX + (point.y - start.y) * deltaY) / lengthSquared));
+  const nearestX = start.x + projection * deltaX;
+  const nearestY = start.y + projection * deltaY;
+  return Math.hypot(point.x - nearestX, point.y - nearestY);
+}
+
+function findArmAtPoint(point) {
+  const geometry = getOrreryGeometry();
+  const center = { x: geometry.centerX, y: geometry.centerY };
+  let closestIndex = -1;
+  let closestDistance = Infinity;
+
+  gameState.arms.forEach((arm, index) => {
+    const endpoint = getArmEndpoint(arm, arm.angle, geometry);
+    const distance = distanceToSegment(point, center, endpoint);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  });
+
+  return closestDistance <= 16 ? closestIndex : -1;
+}
+
+function rotateSelectedArm(direction) {
+  const arm = gameState.arms[gameState.selectedArm];
+  setArmTarget(gameState.selectedArm, arm.targetAngle + direction * armRotationStep);
 }
 
 function getObjectiveText(ready) {
@@ -215,6 +357,7 @@ function updateHud() {
     gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
   gameElements.pauseButton.textContent =
     gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
+  updateArmControls();
 }
 
 function getTemperatureRange(level) {
@@ -744,51 +887,128 @@ function drawWalkway(width, height, scale) {
   context.stroke();
 }
 
+function drawArm(arm, geometry, scale, selected) {
+  const endpoint = getArmEndpoint(arm, arm.angle, geometry);
+  const center = { x: geometry.centerX, y: geometry.centerY };
+  const radius = geometry.armRadius * arm.length;
+  const lineWidth = Math.max(2.5, (selected ? 9 : 7) * scale);
+
+  context.beginPath();
+  context.arc(center.x, center.y, radius, arm.minAngle, arm.maxAngle);
+  context.setLineDash([3 * scale, 5 * scale]);
+  context.strokeStyle = selected ? "rgba(255, 220, 150, 0.55)" : "rgba(218, 191, 142, 0.22)";
+  context.lineWidth = Math.max(1, scale);
+  context.stroke();
+  context.setLineDash([]);
+
+  context.save();
+  context.lineCap = "round";
+  context.beginPath();
+  context.moveTo(center.x, center.y);
+  context.lineTo(endpoint.x, endpoint.y);
+  context.strokeStyle = "rgba(7, 9, 15, 0.88)";
+  context.lineWidth = lineWidth + 4 * scale;
+  context.stroke();
+  context.strokeStyle = selected ? "#f0ce8b" : "#986a3d";
+  context.lineWidth = lineWidth;
+  context.stroke();
+  context.strokeStyle = arm.color;
+  context.lineWidth = Math.max(1, lineWidth * 0.28);
+  context.stroke();
+
+  const arrowDistance = Math.max(0, radius - 17 * scale);
+  context.save();
+  context.translate(
+    center.x + Math.cos(arm.angle) * arrowDistance,
+    center.y + Math.sin(arm.angle) * arrowDistance
+  );
+  context.rotate(arm.angle);
+  context.beginPath();
+  context.moveTo(8 * scale, 0);
+  context.lineTo(-3 * scale, -5 * scale);
+  context.lineTo(-1 * scale, 0);
+  context.lineTo(-3 * scale, 5 * scale);
+  context.closePath();
+  context.fillStyle = "#fff0be";
+  context.fill();
+  context.restore();
+
+  const planetRadius = Math.max(4, 7 * scale);
+  const planetGlow = context.createRadialGradient(
+    endpoint.x, endpoint.y, 1,
+    endpoint.x, endpoint.y, planetRadius * 2.4
+  );
+  planetGlow.addColorStop(0, "rgba(255, 235, 190, 0.88)");
+  planetGlow.addColorStop(1, "rgba(238, 164, 77, 0)");
+  context.fillStyle = planetGlow;
+  context.beginPath();
+  context.arc(endpoint.x, endpoint.y, planetRadius * 2.4, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.arc(endpoint.x, endpoint.y, planetRadius, 0, Math.PI * 2);
+  context.fillStyle = arm.color;
+  context.fill();
+  context.strokeStyle = "#fff0be";
+  context.lineWidth = Math.max(1, scale);
+  context.stroke();
+
+  context.beginPath();
+  context.arc(endpoint.x, endpoint.y, planetRadius + 3 * scale, 0, Math.PI * 2);
+  context.strokeStyle = selected ? "rgba(255, 232, 183, 0.95)" : "rgba(232, 198, 135, 0.55)";
+  context.lineWidth = Math.max(1, scale);
+  context.stroke();
+
+  const labelX = endpoint.x + Math.cos(arm.angle + Math.PI / 2) * 16 * scale;
+  const labelY = endpoint.y + Math.sin(arm.angle + Math.PI / 2) * 16 * scale;
+  context.fillStyle = selected ? "rgba(26, 28, 35, 0.96)" : "rgba(18, 22, 31, 0.92)";
+  context.strokeStyle = selected ? "#e8bd78" : "rgba(194, 164, 117, 0.58)";
+  context.lineWidth = 1;
+  context.beginPath();
+  context.rect(labelX - 25, labelY - 9, 50, 18);
+  context.fill();
+  context.stroke();
+  context.fillStyle = "#f4e3bf";
+  context.font = "10px 'Segoe UI', sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(`${arm.label} ${formatArmAngle(arm.angle)}°`, labelX, labelY);
+  context.restore();
+}
+
 function drawOrrery(width, height, scale, elapsed) {
-  const centerX = width * 0.5;
-  const centerY = height * 0.405;
+  const geometry = getOrreryGeometry();
+  const { centerX, centerY } = geometry;
   const radiusX = Math.min(width * 0.235, height * 0.47);
   const radiusY = Math.min(height * 0.3, width * 0.14);
 
   orbitRadii.forEach((orbit, index) => {
     context.save();
     context.translate(centerX, centerY);
-    context.rotate((index % 2 === 0 ? 1 : -1) * elapsed * (0.05 + index * 0.018));
+    context.rotate((index % 2 === 0 ? 1 : -1) * elapsed * (0.025 + index * 0.01));
     context.beginPath();
     context.ellipse(0, 0, radiusX * orbit / 0.41, radiusY * orbit / 0.41, 0, 0, Math.PI * 2);
     context.strokeStyle = index === 2
-      ? "rgba(225, 180, 103, 0.86)"
-      : "rgba(219, 195, 149, 0.62)";
+      ? "rgba(225, 180, 103, 0.78)"
+      : "rgba(219, 195, 149, 0.48)";
     context.lineWidth = (index === 2 ? 2 : 1.4) * scale;
-    context.stroke();
-
-    const angle = elapsed * (index % 2 === 0 ? 0.32 : -0.25) + index * 1.7;
-    const planetX = Math.cos(angle) * radiusX * orbit / 0.41;
-    const planetY = Math.sin(angle) * radiusY * orbit / 0.41;
-    const planetGlow = context.createRadialGradient(planetX, planetY, 1, planetX, planetY, 14 * scale);
-    planetGlow.addColorStop(0, "rgba(255, 224, 157, 0.9)");
-    planetGlow.addColorStop(1, "rgba(238, 164, 77, 0)");
-    context.fillStyle = planetGlow;
-    context.beginPath();
-    context.arc(planetX, planetY, 14 * scale, 0, Math.PI * 2);
-    context.fill();
-    context.beginPath();
-    context.arc(planetX, planetY, (index + 2.5) * scale, 0, Math.PI * 2);
-    context.fillStyle = index === 1 ? "#83c6bd" : "#f0cc82";
-    context.fill();
-    context.strokeStyle = "rgba(255, 246, 214, 0.9)";
-    context.lineWidth = scale;
     context.stroke();
     context.restore();
   });
 
-  const coreGlow = context.createRadialGradient(centerX, centerY, 2, centerX, centerY, 56 * scale);
+  const drawOrder = gameState.arms.map((arm, index) => index)
+    .sort((first, second) => Number(first === gameState.selectedArm) - Number(second === gameState.selectedArm));
+  drawOrder.forEach((index) => {
+    drawArm(gameState.arms[index], geometry, scale, index === gameState.selectedArm);
+  });
+
+  drawGear(centerX, centerY, 25 * scale, 12, elapsed * 0.12, scale);
+  const coreGlow = context.createRadialGradient(centerX, centerY, 2, centerX, centerY, 46 * scale);
   coreGlow.addColorStop(0, "rgba(255, 241, 190, 0.98)");
-  coreGlow.addColorStop(0.12, "rgba(255, 198, 95, 0.82)");
+  coreGlow.addColorStop(0.2, "rgba(255, 198, 95, 0.62)");
   coreGlow.addColorStop(1, "rgba(255, 177, 80, 0)");
   context.fillStyle = coreGlow;
   context.beginPath();
-  context.arc(centerX, centerY, 56 * scale, 0, Math.PI * 2);
+  context.arc(centerX, centerY, 46 * scale, 0, Math.PI * 2);
   context.fill();
 
   context.save();
@@ -850,12 +1070,69 @@ function render() {
   drawGear(width * 0.15, height * 0.56, 27 * scale, 9, -elapsed * 0.2, scale);
   drawGear(width * 0.85, height * 0.55, 30 * scale, 10, elapsed * 0.14, scale);
 
+  drawWalkway(width, height, scale);
   drawOrrery(width, height, scale, elapsed);
   drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale);
   drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale);
 
-  drawWalkway(width, height, scale);
   drawGear(width * 0.5, height * 0.7, 17 * scale, 8, -elapsed * 0.24, scale);
+}
+
+function handleArmKeydown(event) {
+  if (!isGameActive()) return;
+
+  const key = event.key.toLowerCase();
+  const armIndex = Number(key) - 1;
+  if (armIndex >= 0 && armIndex < gameState.arms.length) {
+    selectArm(armIndex);
+    event.preventDefault();
+    return;
+  }
+
+  if (key === "arrowleft" || key === "a") {
+    rotateSelectedArm(-1);
+    event.preventDefault();
+  } else if (key === "arrowright" || key === "d") {
+    rotateSelectedArm(1);
+    event.preventDefault();
+  }
+}
+
+function handleArmPointerDown(event) {
+  if (!isGameActive() || event.button !== 0) return;
+
+  const point = getCanvasPoint(event);
+  const armIndex = findArmAtPoint(point);
+  if (armIndex < 0) return;
+
+  selectArm(armIndex);
+  gameState.draggingArm = armIndex;
+  gameState.draggingPointerId = event.pointerId;
+  canvas.classList.add("is-dragging");
+  if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+  const center = getOrreryGeometry();
+  setArmTarget(armIndex, Math.atan2(point.y - center.centerY, point.x - center.centerX));
+  event.preventDefault();
+}
+
+function handleArmPointerMove(event) {
+  if (gameState.draggingArm === null || event.pointerId !== gameState.draggingPointerId) return;
+
+  const point = getCanvasPoint(event);
+  const center = getOrreryGeometry();
+  setArmTarget(
+    gameState.draggingArm,
+    Math.atan2(point.y - center.centerY, point.x - center.centerX)
+  );
+}
+
+function endArmDrag(event) {
+  if (gameState.draggingArm === null) return;
+  if (event && event.pointerId !== gameState.draggingPointerId) return;
+
+  gameState.draggingArm = null;
+  gameState.draggingPointerId = null;
+  canvas.classList.remove("is-dragging");
 }
 
 function gameLoop(timestamp) {
@@ -881,11 +1158,20 @@ gameElements.coolButton.addEventListener("click", () => adjustTemperature(-4));
 gameElements.collectButton.addEventListener("click", collectElixir);
 gameElements.pauseButton.addEventListener("click", togglePause);
 gameElements.overlayAction.addEventListener("click", handleOverlayAction);
+gameElements.armButtons.forEach((button, index) => {
+  button.addEventListener("click", () => selectArm(index));
+});
 gameElements.instructionsButton.addEventListener("click", () => {
   const isExpanded = gameElements.instructionsButton.getAttribute("aria-expanded") === "true";
   gameElements.instructionsButton.setAttribute("aria-expanded", String(!isExpanded));
   gameElements.instructionsPanel.hidden = isExpanded;
 });
+document.addEventListener("keydown", handleArmKeydown);
+canvas.addEventListener("pointerdown", handleArmPointerDown);
+canvas.addEventListener("pointermove", handleArmPointerMove);
+canvas.addEventListener("pointerup", endArmDrag);
+canvas.addEventListener("pointercancel", endArmDrag);
+canvas.addEventListener("lostpointercapture", endArmDrag);
 
 updateHud();
 updateOverlay();

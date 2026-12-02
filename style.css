@@ -403,6 +403,91 @@ h1 span {
   color: #f0d29a;
 }
 
+.arm-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 12px;
+  padding: 13px 16px;
+  border: 1px solid rgba(208, 178, 126, 0.18);
+  border-radius: 8px;
+  background: linear-gradient(110deg, rgba(33, 37, 51, 0.96), rgba(22, 27, 40, 0.96));
+}
+
+.arm-controls-copy .eyebrow {
+  margin-bottom: 4px;
+  color: var(--accent);
+}
+
+.arm-controls-copy h3 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.arm-controls-copy > p:last-child {
+  margin: 5px 0 0;
+  color: #989eae;
+  font-size: 0.7rem;
+}
+
+.arm-controls-options {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.arm-selectors {
+  display: flex;
+  gap: 6px;
+}
+
+.arm-select {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid rgba(195, 176, 140, 0.2);
+  border-radius: 5px;
+  background: rgba(14, 18, 28, 0.64);
+  color: #b7bdc9;
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.arm-select kbd {
+  color: #e4bd7b;
+  font: inherit;
+  font-weight: 700;
+}
+
+.arm-select.is-selected {
+  border-color: rgba(232, 189, 120, 0.72);
+  background: rgba(174, 123, 61, 0.17);
+  color: #f2dfbb;
+}
+
+.arm-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.arm-select:focus-visible {
+  outline: 2px solid #f3cf8e;
+  outline-offset: 2px;
+}
+
+.arm-angle-readout {
+  color: #dec99e;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .canvas-frame {
   position: relative;
   overflow: hidden;
@@ -415,6 +500,12 @@ h1 span {
   display: block;
   width: 100%;
   height: clamp(280px, 53vw, 520px);
+  touch-action: none;
+  cursor: grab;
+}
+
+#game-canvas.is-dragging {
+  cursor: grabbing;
 }
 
 .game-overlay {
@@ -546,6 +637,26 @@ h1 span {
   .instructions-panel {
     grid-template-columns: 1fr;
     gap: 10px;
+  }
+
+  .arm-controls {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .arm-controls-options {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  .arm-selectors {
+    width: 100%;
+  }
+
+  .arm-select {
+    flex: 1;
+    justify-content: center;
   }
 
   .board-heading {
