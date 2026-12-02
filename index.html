@@ -140,6 +140,25 @@
           </div>
         </div>
 
+        <section class="sound-controls" aria-label="Sound settings">
+          <button
+            class="control-button utility-button sound-toggle"
+            id="sound-toggle"
+            type="button"
+            aria-pressed="false"
+          >
+            Mute sound
+          </button>
+          <label class="sound-volume-control" for="sound-volume">
+            <span>Volume</span>
+            <input id="sound-volume" type="range" min="0" max="100" value="35">
+            <output id="sound-volume-value" for="sound-volume">35%</output>
+          </label>
+          <span class="sound-status" id="sound-status" role="status" aria-live="polite">
+            Original sound effects on
+          </span>
+        </section>
+
         <section class="arm-controls" aria-label="Orrery arm controls">
           <div class="arm-controls-copy">
             <p class="eyebrow">Manual alignment</p>
@@ -273,6 +292,7 @@
             <li id="sentry-instruction">Sentries patrol the walkway and hear noise within 46% of the canvas's shorter edge. Repeated mechanical actions raise awareness; let noise fade or wait until the patrol is farther away. A fully alerted sentry ends the run.</li>
             <li>With the pathway aligned and the flask in its golden range, activate the apparatus to condense one drop. Collect it to isolate a pure elixir.</li>
             <li>The meter is safe below 70°C, warning at 70°C, and critical at 90°C. Reaching <strong>100°C</strong> overheats the flask and ends the run.</li>
+            <li>Use the sound controls to adjust original game-effect volume or mute it. Browser audio starts after your first interaction.</li>
             <li>Press <strong>P</strong> or <strong>Esc</strong> to pause or resume. Press <strong>R</strong> or use the <strong>Restart</strong> button to instantly begin again from the first study.</li>
           </ol>
         </section>

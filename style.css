@@ -526,6 +526,43 @@ h1 span {
   margin-bottom: 12px;
 }
 
+.sound-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.sound-volume-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b9bdc9;
+  font-size: 0.72rem;
+}
+
+#sound-volume {
+  width: clamp(72px, 13vw, 128px);
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.sound-volume-control output,
+.sound-status {
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.sound-volume-control output {
+  min-width: 32px;
+  text-align: right;
+}
+
+.sound-status {
+  text-align: right;
+}
+
 .temperature-controls,
 .apparatus-actions,
 .utility-controls {
@@ -1230,6 +1267,29 @@ h1 span {
   .control-bar {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .sound-controls {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .sound-controls .sound-toggle {
+    padding: 0 10px;
+  }
+
+  .sound-volume-control {
+    justify-content: flex-end;
+    gap: 5px;
+  }
+
+  #sound-volume {
+    width: clamp(62px, 20vw, 100px);
+  }
+
+  .sound-status {
+    grid-column: 1 / -1;
   }
 
   .temperature-controls {

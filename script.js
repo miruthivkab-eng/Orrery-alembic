@@ -35,6 +35,10 @@ const gameElements = {
   collectElixirButtonLabel: document.querySelector("#collect-elixir-button-label"),
   pauseButton: document.querySelector("#pause-button"),
   restartButton: document.querySelector("#restart-button"),
+  soundToggle: document.querySelector("#sound-toggle"),
+  soundVolume: document.querySelector("#sound-volume"),
+  soundVolumeValue: document.querySelector("#sound-volume-value"),
+  soundStatus: document.querySelector("#sound-status"),
   armButtons: document.querySelectorAll(".arm-select"),
   armAngleReadout: document.querySelector("#arm-angle-readout"),
   retrogradeStatus: document.querySelector("#retrograde-status"),
@@ -283,6 +287,15 @@ const gameState = {
     position: { x: 0.5, y: 0.405 },
     armAdjustmentCooldown: 0
   },
+  sound: {
+    muted: false,
+    volume: 0.35,
+    temperatureWarningStage: 0,
+    sentryWarningStage: 0,
+    retrogradeWarningPlayed: false,
+    timeWarningPlayed: false,
+    lastRotationTime: -Infinity
+  },
   selectedArm: 0,
   draggingArm: null,
   draggingPointerId: null,
@@ -319,6 +332,133 @@ const condensationDuration = 4;
 const collectionDuration = 1.25;
 const armRotationStep = toRadians(5);
 const armRotationSpeed = 10;
+const soundEffects = {
+  rotation: [
+    { frequency: 720, duration: 0.045, waveform: "triangle", gain: 0.045, delay: 0 },
+    { frequency: 390, duration: 0.055, waveform: "sine", gain: 0.035, delay: 0.012 }
+  ],
+  condensation: [
+    { frequency: 118, endFrequency: 158, duration: 0.3, waveform: "sine", gain: 0.085, delay: 0 },
+    { frequency: 236, endFrequency: 196, duration: 0.24, waveform: "triangle", gain: 0.035, delay: 0.06 }
+  ],
+  collection: [
+    { frequency: 520, duration: 0.16, waveform: "sine", gain: 0.07, delay: 0 },
+    { frequency: 780, duration: 0.2, waveform: "sine", gain: 0.065, delay: 0.09 },
+    { frequency: 1040, duration: 0.24, waveform: "triangle", gain: 0.04, delay: 0.18 }
+  ],
+  warning: [
+    { frequency: 660, duration: 0.12, waveform: "triangle", gain: 0.055, delay: 0 },
+    { frequency: 494, duration: 0.16, waveform: "triangle", gain: 0.06, delay: 0.16 }
+  ],
+  victory: [
+    { frequency: 523, duration: 0.2, waveform: "sine", gain: 0.065, delay: 0.04 },
+    { frequency: 659, duration: 0.2, waveform: "sine", gain: 0.065, delay: 0.19 },
+    { frequency: 784, duration: 0.22, waveform: "sine", gain: 0.065, delay: 0.34 },
+    { frequency: 1047, duration: 0.38, waveform: "triangle", gain: 0.06, delay: 0.5 }
+  ],
+  failure: [
+    { frequency: 392, duration: 0.2, waveform: "triangle", gain: 0.065, delay: 0 },
+    { frequency: 294, duration: 0.22, waveform: "triangle", gain: 0.065, delay: 0.17 },
+    { frequency: 196, duration: 0.34, waveform: "sine", gain: 0.07, delay: 0.34 }
+  ]
+};
+let audioContext = null;
+let masterAudioGain = null;
+let audioResumePending = false;
+
+function updateSoundControls() {
+  const volume = Math.round(gameState.sound.volume * 100);
+  gameElements.soundVolume.value = String(volume);
+  gameElements.soundVolumeValue.textContent = `${volume}%`;
+  gameElements.soundToggle.textContent = gameState.sound.muted ? "Unmute sound" : "Mute sound";
+  gameElements.soundToggle.setAttribute("aria-pressed", String(gameState.sound.muted));
+  gameElements.soundStatus.textContent = gameState.sound.muted
+    ? "Sound effects muted"
+    : gameState.sound.volume === 0
+      ? "Sound effects at 0%"
+      : "Original sound effects on";
+
+  if (masterAudioGain && audioContext) {
+    masterAudioGain.gain.setTargetAtTime(
+      gameState.sound.muted ? 0 : gameState.sound.volume,
+      audioContext.currentTime,
+      0.025
+    );
+  }
+}
+
+function getAudioContext() {
+  if (!audioContext) {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      gameElements.soundToggle.disabled = true;
+      gameElements.soundVolume.disabled = true;
+      gameElements.soundStatus.textContent = "Audio is not supported in this browser";
+      return null;
+    }
+
+    audioContext = new AudioContextConstructor();
+    masterAudioGain = audioContext.createGain();
+    masterAudioGain.gain.value = gameState.sound.muted ? 0 : gameState.sound.volume;
+    masterAudioGain.connect(audioContext.destination);
+  }
+
+  return audioContext;
+}
+
+function unlockAudio() {
+  const audio = getAudioContext();
+  if (!audio || audio.state === "running" || audio.state === "closed" || audioResumePending) return;
+
+  audioResumePending = true;
+  audio.resume().then(() => {
+    audioResumePending = false;
+    updateSoundControls();
+  }).catch((error) => {
+    audioResumePending = false;
+    gameElements.soundStatus.textContent = "Sound is blocked by browser settings";
+    console.error("Unable to start Orrery Alembic audio.", error);
+  });
+}
+
+function playSound(effect) {
+  if (gameState.sound.muted || gameState.sound.volume <= 0) return;
+  const notes = soundEffects[effect];
+  if (!notes) return;
+
+  const audio = getAudioContext();
+  if (!audio) return;
+  if (audio.state !== "running") unlockAudio();
+
+  const now = audio.currentTime;
+  if (effect === "rotation") {
+    if (now - gameState.sound.lastRotationTime < 0.065) return;
+    gameState.sound.lastRotationTime = now;
+  }
+
+  notes.forEach((note) => {
+    const oscillator = audio.createOscillator();
+    const noteGain = audio.createGain();
+    const startTime = now + note.delay;
+    const endTime = startTime + note.duration;
+    oscillator.type = note.waveform;
+    oscillator.frequency.setValueAtTime(note.frequency, startTime);
+    if (note.endFrequency) {
+      oscillator.frequency.exponentialRampToValueAtTime(note.endFrequency, endTime);
+    }
+    noteGain.gain.setValueAtTime(0.0001, startTime);
+    noteGain.gain.linearRampToValueAtTime(note.gain, startTime + 0.008);
+    noteGain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+    oscillator.connect(noteGain);
+    noteGain.connect(masterAudioGain);
+    oscillator.addEventListener("ended", () => {
+      oscillator.disconnect();
+      noteGain.disconnect();
+    }, { once: true });
+    oscillator.start(startTime);
+    oscillator.stop(endTime + 0.01);
+  });
+}
 
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
@@ -349,6 +489,14 @@ function update(deltaTime) {
       updateRetrograde(deltaTime);
       gameState.elapsed += deltaTime;
       gameState.levelElapsed += deltaTime;
+      if (
+        currentLevel().timeLimit
+        && currentLevel().timeLimit - gameState.levelElapsed <= 20
+        && !gameState.sound.timeWarningPlayed
+      ) {
+        gameState.sound.timeWarningPlayed = true;
+        playSound("warning");
+      }
       if (currentLevel().timeLimit && gameState.levelElapsed >= currentLevel().timeLimit) {
         gameState.levelElapsed = currentLevel().timeLimit;
         triggerTimeExpired();
@@ -410,6 +558,10 @@ function initializeLevelLanes() {
   gameState.condensation.progress = 0;
   gameState.collection.active = false;
   gameState.collection.progress = 0;
+  gameState.sound.temperatureWarningStage = 0;
+  gameState.sound.sentryWarningStage = 0;
+  gameState.sound.retrogradeWarningPlayed = false;
+  gameState.sound.timeWarningPlayed = false;
 }
 
 function saveActiveLaneProgress() {
@@ -542,7 +694,10 @@ function updateSentries(deltaTime) {
 function updateSentryHud() {
   const sentriesEnabled = currentLevel().sentriesEnabled;
   gameElements.sentryPanel.hidden = !sentriesEnabled;
-  if (!sentriesEnabled) return;
+  if (!sentriesEnabled) {
+    gameState.sound.sentryWarningStage = 0;
+    return;
+  }
 
   const mostAwareSentry = gameState.sentries.reduce(
     (highest, sentry) => sentry.awareness > highest.awareness ? sentry : highest,
@@ -550,6 +705,13 @@ function updateSentryHud() {
   );
   const awareness = Math.round(mostAwareSentry.awareness);
   const noise = Math.round(gameState.noise.level);
+  const warningStage = awareness >= 70
+    ? 2
+    : awareness >= 30 || noise >= sentryNoiseThreshold
+      ? 1
+      : 0;
+  if (warningStage > gameState.sound.sentryWarningStage) playSound("warning");
+  gameState.sound.sentryWarningStage = warningStage;
   let state = "quiet";
   let status = "Sentries quiet";
 
@@ -620,6 +782,13 @@ function updateRetrograde(deltaTime) {
 
   const retrograde = gameState.retrograde;
   retrograde.timeUntilReversal -= deltaTime;
+  if (
+    retrograde.timeUntilReversal <= retrogradeWarningDuration
+    && !gameState.sound.retrogradeWarningPlayed
+  ) {
+    gameState.sound.retrogradeWarningPlayed = true;
+    playSound("warning");
+  }
   retrograde.reversalNoticeRemaining = Math.max(
     0,
     retrograde.reversalNoticeRemaining - deltaTime
@@ -628,6 +797,7 @@ function updateRetrograde(deltaTime) {
     retrograde.direction *= -1;
     retrograde.timeUntilReversal += retrogradeInterval;
     retrograde.reversalNoticeRemaining = 2;
+    gameState.sound.retrogradeWarningPlayed = false;
   }
 
   gameState.arms.forEach((arm) => {
@@ -648,6 +818,16 @@ function getTemperatureState(temperature) {
   return "safe";
 }
 
+function updateTemperatureSound() {
+  const warningStage = gameState.temperature >= criticalTemperature
+    ? 2
+    : gameState.temperature >= warningTemperature
+      ? 1
+      : 0;
+  if (warningStage > gameState.sound.temperatureWarningStage) playSound("warning");
+  gameState.sound.temperatureWarningStage = warningStage;
+}
+
 function updateTemperature(deltaTime) {
   const previousTemperature = gameState.temperature;
   if (gameState.condensation.active) {
@@ -664,6 +844,7 @@ function updateTemperature(deltaTime) {
     if (gameState.temperature <= coolingTarget) gameState.passiveCoolingActive = false;
   }
 
+  updateTemperatureSound();
   if (gameState.temperature >= maxTemperature) {
     triggerOverheating();
     return;
@@ -755,6 +936,7 @@ function setArmTarget(index, angle) {
   const previousTarget = arm.targetAngle;
   arm.targetAngle = clampArmAngle(arm, adjustedAngle);
   if (Math.abs(arm.targetAngle - previousTarget) > 0.0001) {
+    playSound("rotation");
     emitArmAdjustmentNoise(index);
   }
   updateArmControls();
@@ -971,6 +1153,7 @@ function activateApparatus() {
   if (isGameActive() && gameState.condensation.active) {
     gameState.condensation.active = false;
     gameState.passiveCoolingActive = true;
+    playSound("rotation");
     emitNoise(28, getOrreryGeometry());
     gameElements.message.textContent = "Condensation stopped. Your partial progress is preserved.";
     updateHud();
@@ -988,6 +1171,7 @@ function activateApparatus() {
 
   gameState.condensation.active = true;
   gameState.passiveCoolingActive = false;
+  playSound("condensation");
   emitNoise(62, getOrreryGeometry());
   gameElements.message.textContent = "The condenser is drawing vapor through the aligned arms.";
   updateHud();
@@ -1065,6 +1249,7 @@ function updateCollection(deltaTime) {
   gameState.collection.progress = 0;
   gameState.elixirsCollected += 1;
   gameState.progress.totalCollectedElixirs += 1;
+  playSound("collection");
   saveActiveLaneProgress();
 
   if (gameState.elixirsCollected === lane.requiredElixirs) {
@@ -1088,6 +1273,7 @@ function advanceToNextLane() {
   const previousLane = currentLane();
   gameState.activeLaneIndex += 1;
   gameState.temperature = ambientTemperature;
+  gameState.sound.temperatureWarningStage = 0;
   gameState.elixirsProduced = 0;
   gameState.elixirsCollected = 0;
   gameState.passiveCoolingActive = false;
@@ -1593,6 +1779,8 @@ function transitionTo(nextState) {
   }
 
   gameState.state = nextState;
+  if (nextState === GAME_STATES.LEVEL_COMPLETED) playSound("victory");
+  else if (nextState === GAME_STATES.GAME_OVER) playSound("failure");
   if (nextState === GAME_STATES.PLAYING) gameState.lastFrameTimestamp = null;
   else canvas.classList.remove("is-arm-hover");
   updateHud();
@@ -1724,6 +1912,7 @@ function adjustTemperature(amount) {
   if (!isGameActive()) return;
 
   gameState.temperature = Math.max(0, Math.min(maxTemperature, gameState.temperature + amount));
+  updateTemperatureSound();
   gameState.passiveCoolingActive =
     amount < 0 && gameState.temperature > currentLane().targetTemperature;
   if (gameState.temperature >= maxTemperature) {
@@ -2880,6 +3069,15 @@ gameElements.activateButton.addEventListener("click", activateApparatus);
 gameElements.collectElixirButton.addEventListener("click", collectPureElixir);
 gameElements.pauseButton.addEventListener("click", togglePause);
 gameElements.restartButton.addEventListener("click", restartGame);
+gameElements.soundToggle.addEventListener("click", () => {
+  gameState.sound.muted = !gameState.sound.muted;
+  updateSoundControls();
+  if (!gameState.sound.muted) unlockAudio();
+});
+gameElements.soundVolume.addEventListener("input", () => {
+  gameState.sound.volume = Number(gameElements.soundVolume.value) / 100;
+  updateSoundControls();
+});
 gameElements.overlayAction.addEventListener("click", handleOverlayAction);
 gameElements.armButtons.forEach((button, index) => {
   button.addEventListener("click", () => selectArm(index));
@@ -2889,6 +3087,8 @@ gameElements.instructionsButton.addEventListener("click", () => {
   gameElements.instructionsButton.setAttribute("aria-expanded", String(!isExpanded));
   gameElements.instructionsPanel.hidden = isExpanded;
 });
+document.addEventListener("pointerdown", unlockAudio, { once: true });
+document.addEventListener("keydown", unlockAudio, { once: true });
 document.addEventListener("keydown", handleArmKeydown);
 canvas.addEventListener("pointerdown", handleArmPointerDown);
 canvas.addEventListener("pointermove", handleArmPointerMove);
@@ -2898,6 +3098,7 @@ canvas.addEventListener("lostpointercapture", endArmDrag);
 canvas.addEventListener("pointerleave", () => canvas.classList.remove("is-arm-hover"));
 
 initializeLevelLanes();
+updateSoundControls();
 updateHud();
 updateOverlay();
 window.addEventListener("resize", resizeCanvas);
