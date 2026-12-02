@@ -1711,7 +1711,7 @@ function updateOverlay() {
 
   const overlayCopy = {
     [GAME_STATES.MENU]: {
-      eyebrow: "A new experiment",
+      eyebrow: "Welcome, alchemist",
       title: currentLevel().name,
       description: currentLevel().tutorial
         ? "A guided one-drop study. Align the arms, tune the flask to 72°C, condense one drop, and collect it to complete the tutorial. Retrograde drift and sentries are inactive."
