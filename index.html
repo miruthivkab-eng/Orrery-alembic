@@ -19,14 +19,14 @@
           <p class="eyebrow">A celestial puzzle</p>
           <h1>Orrery <span>Alembic</span></h1>
         </div>
-        <p class="chapter-label">STUDY 01 <span aria-hidden="true">·</span> THE FIRST ALIGNMENT</p>
+        <p class="chapter-label" id="chapter-label">STUDY 01 <span aria-hidden="true">·</span> THE FIRST ALIGNMENT</p>
       </header>
 
       <section class="game-panel" aria-label="Game board">
         <div class="board-heading">
           <div>
             <p class="eyebrow">The observatory</p>
-            <h2>The First Alignment</h2>
+            <h2 id="board-level-title">The First Alignment</h2>
           </div>
           <span class="machine-status" id="machine-status">
             <span class="status-dot" aria-hidden="true"></span>
@@ -37,7 +37,8 @@
         <section class="game-hud" aria-label="Current game status">
           <div class="hud-card level-card">
             <span class="hud-label">Current level</span>
-            <strong><span class="level-number">01</span> <span class="level-name">The First Alignment</span></strong>
+            <strong><span class="level-number" id="level-number">01</span> <span class="level-name" id="level-name">The First Alignment</span></strong>
+            <span class="level-progress" id="level-progress">0 / 3 studies complete · 0 drops</span>
           </div>
           <div class="hud-card objective-card">
             <span class="hud-label">Objective</span>
@@ -93,9 +94,10 @@
             <h3 id="instructions-title">How to play</h3>
           </div>
           <ol>
-            <li>Begin the experiment to start the clockwork.</li>
+            <li>Begin the experiment to start the clockwork. Each study has its own target.</li>
             <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
-            <li>When the temperature is between <strong>70°C and 74°C</strong>, collect three elixir drops.</li>
+            <li>When the flask is in its golden range, collect three elixir drops.</li>
+            <li>A temperature of <strong>100°C</strong> overheats the flask and ends the run.</li>
           </ol>
         </section>
 

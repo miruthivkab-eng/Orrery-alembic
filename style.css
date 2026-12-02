@@ -143,6 +143,16 @@ h1 span {
   box-shadow: 0 0 12px rgba(105, 183, 236, 0.55);
 }
 
+.machine-status[data-state="game-over"] .status-dot {
+  background: #ef806e;
+  box-shadow: 0 0 12px rgba(239, 128, 110, 0.55);
+}
+
+.machine-status[data-state="restart"] .status-dot {
+  background: #e8bd78;
+  box-shadow: 0 0 12px rgba(232, 189, 120, 0.55);
+}
+
 .game-hud {
   display: grid;
   grid-template-columns: 1.05fr 1.7fr 0.9fr 0.9fr 0.95fr;
@@ -193,6 +203,13 @@ h1 span {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 0.86rem;
   font-weight: 400;
+}
+
+.level-progress {
+  margin-top: 6px;
+  color: #9298a9;
+  font-size: 0.65rem;
+  line-height: 1.35;
 }
 
 .objective-card strong {

@@ -3,6 +3,11 @@
 const canvas = document.querySelector("#game-canvas");
 const context = canvas.getContext("2d");
 const gameElements = {
+  chapter: document.querySelector("#chapter-label"),
+  boardTitle: document.querySelector("#board-level-title"),
+  levelNumber: document.querySelector("#level-number"),
+  levelName: document.querySelector("#level-name"),
+  levelProgress: document.querySelector("#level-progress"),
   status: document.querySelector("#machine-status"),
   statusText: document.querySelector("#machine-status-text"),
   objective: document.querySelector("#objective-value"),
@@ -10,6 +15,7 @@ const gameElements = {
   temperature: document.querySelector("#temperature-value"),
   temperatureMeter: document.querySelector(".temperature-track"),
   temperatureFill: document.querySelector("#temperature-fill"),
+  temperatureTarget: document.querySelector(".temperature-target"),
   elixirCount: document.querySelector("#elixir-count"),
   elixirPips: document.querySelectorAll(".elixir-pips i"),
   timer: document.querySelector("#game-timer"),
@@ -31,20 +37,49 @@ const scene = {
   height: 0,
   elapsed: 0
 };
+const GAME_STATES = Object.freeze({
+  MENU: "menu",
+  PLAYING: "playing",
+  PAUSED: "paused",
+  LEVEL_COMPLETED: "level-completed",
+  GAME_OVER: "game-over",
+  RESTART: "restart"
+});
+const levels = [
+  { name: "The First Alignment", targetTemperature: 72, requiredElixirs: 3 },
+  { name: "Mercury's Bloom", targetTemperature: 56, requiredElixirs: 3 },
+  { name: "The Gilded Eclipse", targetTemperature: 84, requiredElixirs: 3 }
+];
+const validTransitions = {
+  [GAME_STATES.MENU]: [GAME_STATES.PLAYING],
+  [GAME_STATES.PLAYING]: [
+    GAME_STATES.PAUSED,
+    GAME_STATES.LEVEL_COMPLETED,
+    GAME_STATES.GAME_OVER
+  ],
+  [GAME_STATES.PAUSED]: [GAME_STATES.PLAYING],
+  [GAME_STATES.LEVEL_COMPLETED]: [GAME_STATES.PLAYING, GAME_STATES.RESTART],
+  [GAME_STATES.GAME_OVER]: [GAME_STATES.RESTART],
+  [GAME_STATES.RESTART]: [GAME_STATES.PLAYING]
+};
 const gameState = {
-  started: false,
-  paused: false,
-  completed: false,
+  state: GAME_STATES.MENU,
+  levelIndex: 0,
   temperature: 20,
   elixirs: 0,
   elapsed: 0,
-  lastDisplayedSecond: -1
+  progress: {
+    levelsCompleted: 0,
+    totalElixirs: 0
+  },
+  lastDisplayedSecond: -1,
+  lastFrameTimestamp: null,
+  animationFrameId: null
 };
 
 const orbitRadii = [0.19, 0.3, 0.41];
-const targetTemperature = 72;
 const targetTolerance = 2;
-const requiredElixirs = 3;
+const maxTemperature = 100;
 
 function resizeCanvas() {
   const bounds = canvas.getBoundingClientRect();
@@ -60,8 +95,8 @@ function resizeCanvas() {
 }
 
 function update(deltaTime) {
-  if (!gameState.paused) scene.elapsed += deltaTime;
-  if (gameState.started && !gameState.paused && !gameState.completed) {
+  if (gameState.state !== GAME_STATES.PAUSED) scene.elapsed += deltaTime;
+  if (gameState.state === GAME_STATES.PLAYING) {
     gameState.elapsed += deltaTime;
     const displayedSecond = Math.floor(gameState.elapsed);
     if (displayedSecond !== gameState.lastDisplayedSecond) {
@@ -71,22 +106,27 @@ function update(deltaTime) {
   }
 }
 
+function currentLevel() {
+  return levels[gameState.levelIndex];
+}
+
 function isTemperatureReady() {
-  return Math.abs(gameState.temperature - targetTemperature) <= targetTolerance;
+  return Math.abs(gameState.temperature - currentLevel().targetTemperature) <= targetTolerance;
 }
 
 function isGameActive() {
-  return gameState.started && !gameState.paused && !gameState.completed;
+  return gameState.state === GAME_STATES.PLAYING;
 }
 
 function getObjectiveText(ready) {
+  const level = currentLevel();
   if (ready) {
-    const remaining = requiredElixirs - gameState.elixirs;
+    const remaining = level.requiredElixirs - gameState.elixirs;
     return `Collect ${remaining} more elixir drop${remaining === 1 ? "" : "s"}.`;
   }
-  return gameState.temperature > targetTemperature + targetTolerance
-    ? `Cool the flask to ${targetTemperature}°C.`
-    : `Warm the flask to ${targetTemperature}°C.`;
+  return gameState.temperature > level.targetTemperature + targetTolerance
+    ? `Cool the flask to ${level.targetTemperature}°C.`
+    : `Warm the flask to ${level.targetTemperature}°C.`;
 }
 
 function formatTime(seconds) {
@@ -96,112 +136,223 @@ function formatTime(seconds) {
 }
 
 function updateHud() {
+  const level = currentLevel();
   const ready = isTemperatureReady();
-  const complete = gameState.completed;
+  const levelCount = levels.length;
+  const levelNumber = String(gameState.levelIndex + 1).padStart(2, "0");
+
+  gameElements.chapter.textContent = `STUDY ${levelNumber} · ${level.name.toUpperCase()}`;
+  gameElements.boardTitle.textContent = level.name;
+  gameElements.levelNumber.textContent = levelNumber;
+  gameElements.levelName.textContent = level.name;
+  gameElements.levelProgress.textContent =
+    `${gameState.progress.levelsCompleted} / ${levelCount} studies complete · ${gameState.progress.totalElixirs} drops`;
   gameElements.temperature.textContent = gameState.temperature;
   gameElements.temperatureMeter.setAttribute("aria-valuenow", gameState.temperature);
   gameElements.temperatureFill.style.width = `${gameState.temperature}%`;
+  gameElements.temperatureTarget.style.left = `${level.targetTemperature}%`;
   gameElements.elixirCount.textContent = gameState.elixirs;
   gameElements.timer.textContent = formatTime(gameState.elapsed);
   gameElements.elixirPips.forEach((pip, index) => {
     pip.classList.toggle("is-collected", index < gameState.elixirs);
   });
 
-  if (complete) {
-    gameElements.objective.textContent = "The elixir is balanced. Study complete.";
-    gameElements.objectiveCaption.textContent = "All three drops collected";
-    gameElements.statusText.textContent = "Study complete";
-    gameElements.status.dataset.state = "complete";
-  } else if (gameState.paused) {
-    gameElements.objective.textContent = getObjectiveText(ready);
-    gameElements.objectiveCaption.textContent = "Experiment paused";
-    gameElements.statusText.textContent = "Paused";
-    gameElements.status.dataset.state = "paused";
-  } else if (!gameState.started) {
-    gameElements.objective.textContent = `Warm the flask to ${targetTemperature}°C.`;
-    gameElements.objectiveCaption.textContent = `Target range: ${targetTemperature - targetTolerance}–${targetTemperature + targetTolerance}°C`;
-    gameElements.statusText.textContent = "Standby";
-    gameElements.status.dataset.state = "idle";
-  } else {
-    gameElements.objective.textContent = getObjectiveText(ready);
-    gameElements.objectiveCaption.textContent = ready
-      ? "The flask is in its golden range"
-      : `Target range: ${targetTemperature - targetTolerance}–${targetTemperature + targetTolerance}°C`;
-    gameElements.statusText.textContent = ready
-      ? "Ready to distill"
-      : gameState.temperature > targetTemperature + targetTolerance
-        ? "Cooling required"
-        : "Warming";
-    gameElements.status.dataset.state = "active";
+  switch (gameState.state) {
+    case GAME_STATES.MENU:
+      gameElements.objective.textContent = getObjectiveText(ready);
+      gameElements.objectiveCaption.textContent = getTemperatureRange(level);
+      gameElements.statusText.textContent = "Standby";
+      gameElements.status.dataset.state = "idle";
+      break;
+    case GAME_STATES.PLAYING:
+      gameElements.objective.textContent = getObjectiveText(ready);
+      gameElements.objectiveCaption.textContent = ready
+        ? "The flask is in its golden range"
+        : getTemperatureRange(level);
+      gameElements.statusText.textContent = ready
+        ? "Ready to distill"
+        : gameState.temperature > level.targetTemperature + targetTolerance
+          ? "Cooling required"
+          : "Warming";
+      gameElements.status.dataset.state = "active";
+      break;
+    case GAME_STATES.PAUSED:
+      gameElements.objective.textContent = getObjectiveText(ready);
+      gameElements.objectiveCaption.textContent = "Experiment paused";
+      gameElements.statusText.textContent = "Paused";
+      gameElements.status.dataset.state = "paused";
+      break;
+    case GAME_STATES.LEVEL_COMPLETED:
+      gameElements.objective.textContent = isFinalLevel()
+        ? "The observatory is aligned. Campaign complete."
+        : "Study complete. Continue to the next alignment.";
+      gameElements.objectiveCaption.textContent =
+        `${gameState.progress.levelsCompleted} / ${levelCount} studies complete`;
+      gameElements.statusText.textContent = isFinalLevel() ? "Campaign complete" : "Study complete";
+      gameElements.status.dataset.state = "complete";
+      break;
+    case GAME_STATES.GAME_OVER:
+      gameElements.objective.textContent = "The flask overheated. Restart the run.";
+      gameElements.objectiveCaption.textContent = `The safe limit is below ${maxTemperature}°C`;
+      gameElements.statusText.textContent = "Overheated";
+      gameElements.status.dataset.state = "game-over";
+      break;
+    case GAME_STATES.RESTART:
+      gameElements.objective.textContent = "A fresh run is ready to begin.";
+      gameElements.objectiveCaption.textContent = "Your campaign progress has been reset";
+      gameElements.statusText.textContent = "Restarting";
+      gameElements.status.dataset.state = "restart";
+      break;
+    default:
+      throw new Error(`Unknown game state: ${gameState.state}`);
   }
 
-  gameElements.heatButton.disabled = !isGameActive() || gameState.temperature >= 100;
+  gameElements.heatButton.disabled = !isGameActive() || gameState.temperature >= maxTemperature;
   gameElements.coolButton.disabled = !isGameActive() || gameState.temperature <= 0;
-  gameElements.collectButton.disabled = !isGameActive() || !ready || gameState.elixirs >= requiredElixirs;
-  gameElements.pauseButton.disabled = !gameState.started || complete;
-  gameElements.pauseButton.textContent = gameState.paused ? "Resume" : "Pause";
+  gameElements.collectButton.disabled =
+    !isGameActive() || !ready || gameState.elixirs >= level.requiredElixirs;
+  gameElements.pauseButton.disabled =
+    gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
+  gameElements.pauseButton.textContent =
+    gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
 }
 
-function showOverlay(mode) {
-  const copy = {
-    paused: {
+function getTemperatureRange(level) {
+  return `Target range: ${level.targetTemperature - targetTolerance}–${level.targetTemperature + targetTolerance}°C`;
+}
+
+function isFinalLevel() {
+  return gameState.levelIndex === levels.length - 1;
+}
+
+function updateOverlay() {
+  if (gameState.state === GAME_STATES.PLAYING) {
+    gameElements.overlay.hidden = true;
+    return;
+  }
+
+  const overlayCopy = {
+    [GAME_STATES.MENU]: {
+      eyebrow: "A new experiment",
+      title: currentLevel().name,
+      description: `Warm the flask to ${currentLevel().targetTemperature}°C, then gather three drops of celestial elixir.`,
+      action: "Begin experiment"
+    },
+    [GAME_STATES.PAUSED]: {
       eyebrow: "Clockwork suspended",
       title: "Experiment paused",
       description: "Take a moment. Your temperature, elixir progress, and timer are preserved.",
       action: "Resume experiment"
     },
-    complete: {
-      eyebrow: "A successful distillation",
-      title: "Study complete",
-      description: "The three drops are aligned. Begin another experiment whenever you are ready.",
-      action: "Run experiment again"
+    [GAME_STATES.LEVEL_COMPLETED]: isFinalLevel()
+      ? {
+          eyebrow: "A successful campaign",
+          title: "Campaign complete",
+          description: "Every study is aligned. Restart the campaign to refine your work.",
+          action: "Restart campaign"
+        }
+      : {
+          eyebrow: "A successful distillation",
+          title: "Study complete",
+          description: `The ${currentLevel().name} is aligned. Continue to ${levels[gameState.levelIndex + 1].name}.`,
+          action: "Continue to next level"
+        },
+    [GAME_STATES.GAME_OVER]: {
+      eyebrow: "The apparatus is unstable",
+      title: "Flask overheated",
+      description: `The flask reached ${maxTemperature}°C. Reset the run and try a fresh calibration.`,
+      action: "Reset run"
+    },
+    [GAME_STATES.RESTART]: {
+      eyebrow: "A fresh calibration",
+      title: "The run is reset",
+      description: "Your observatory is ready. Begin again from the first study.",
+      action: "Begin new run"
     }
-  }[mode];
+  };
+  const copy = overlayCopy[gameState.state];
 
   gameElements.overlayEyebrow.textContent = copy.eyebrow;
   gameElements.overlayTitle.textContent = copy.title;
   gameElements.overlayDescription.textContent = copy.description;
   gameElements.overlayAction.textContent = copy.action;
   gameElements.overlay.hidden = false;
-  gameElements.overlayAction.focus();
 }
 
-function startExperiment() {
-  gameState.started = true;
-  gameState.paused = false;
-  gameState.completed = false;
+function transitionTo(nextState) {
+  const allowed = validTransitions[gameState.state] || [];
+  if (!allowed.includes(nextState)) {
+    throw new Error(`Invalid game state transition: ${gameState.state} -> ${nextState}`);
+  }
+
+  gameState.state = nextState;
+  if (nextState === GAME_STATES.PLAYING) gameState.lastFrameTimestamp = null;
+  updateHud();
+  updateOverlay();
+  if (nextState !== GAME_STATES.PLAYING) gameElements.overlayAction.focus();
+}
+
+function resetRun() {
+  gameState.levelIndex = 0;
   gameState.temperature = 20;
   gameState.elixirs = 0;
   gameState.elapsed = 0;
+  gameState.progress.levelsCompleted = 0;
+  gameState.progress.totalElixirs = 0;
   gameState.lastDisplayedSecond = -1;
-  gameElements.overlay.hidden = true;
-  gameElements.message.textContent = "The clockwork is turning. Tune the flask.";
-  updateHud();
+}
+
+function beginNextLevel() {
+  gameState.levelIndex += 1;
+  gameState.temperature = 20;
+  gameState.elixirs = 0;
+  transitionTo(GAME_STATES.PLAYING);
+  gameElements.message.textContent = `${currentLevel().name} begins. Tune the flask.`;
   gameElements.pauseButton.focus();
 }
 
 function handleOverlayAction() {
-  if (gameState.paused) {
-    togglePause();
-    return;
+  switch (gameState.state) {
+    case GAME_STATES.MENU:
+      resetRun();
+      transitionTo(GAME_STATES.PLAYING);
+      gameElements.message.textContent = "The clockwork is turning. Tune the flask.";
+      gameElements.pauseButton.focus();
+      break;
+    case GAME_STATES.PAUSED:
+      transitionTo(GAME_STATES.PLAYING);
+      gameElements.message.textContent = "Experiment resumed.";
+      gameElements.pauseButton.focus();
+      break;
+    case GAME_STATES.LEVEL_COMPLETED:
+      if (isFinalLevel()) {
+        resetRun();
+        transitionTo(GAME_STATES.RESTART);
+      } else {
+        beginNextLevel();
+      }
+      break;
+    case GAME_STATES.GAME_OVER:
+      resetRun();
+      transitionTo(GAME_STATES.RESTART);
+      break;
+    case GAME_STATES.RESTART:
+      transitionTo(GAME_STATES.PLAYING);
+      gameElements.message.textContent = "A fresh run begins.";
+      gameElements.pauseButton.focus();
+      break;
+    default:
+      break;
   }
-
-  startExperiment();
 }
 
 function togglePause() {
-  if (!gameState.started || gameState.completed) return;
-
-  gameState.paused = !gameState.paused;
-  gameElements.message.textContent = gameState.paused
-    ? "Experiment paused."
-    : "Experiment resumed.";
-  updateHud();
-
-  if (gameState.paused) {
-    showOverlay("paused");
-  } else {
-    gameElements.overlay.hidden = true;
+  if (gameState.state === GAME_STATES.PLAYING) {
+    transitionTo(GAME_STATES.PAUSED);
+    gameElements.message.textContent = "Experiment paused.";
+  } else if (gameState.state === GAME_STATES.PAUSED) {
+    transitionTo(GAME_STATES.PLAYING);
+    gameElements.message.textContent = "Experiment resumed.";
     gameElements.pauseButton.focus();
   }
 }
@@ -209,29 +360,37 @@ function togglePause() {
 function adjustTemperature(amount) {
   if (!isGameActive()) return;
 
-  gameState.temperature = Math.max(0, Math.min(100, gameState.temperature + amount));
+  gameState.temperature = Math.max(0, Math.min(maxTemperature, gameState.temperature + amount));
+  if (gameState.temperature >= maxTemperature) {
+    gameElements.message.textContent = "The flask overheated. The run has ended.";
+    transitionTo(GAME_STATES.GAME_OVER);
+    return;
+  }
+
   gameElements.message.textContent = `Flask temperature: ${gameState.temperature}°C.`;
   updateHud();
 }
 
 function collectElixir() {
-  if (!isGameActive() || !isTemperatureReady() || gameState.elixirs >= requiredElixirs) return;
+  const level = currentLevel();
+  if (!isGameActive() || !isTemperatureReady() || gameState.elixirs >= level.requiredElixirs) return;
 
   gameState.elixirs += 1;
-  gameElements.message.textContent = `Elixir gathered: ${gameState.elixirs} of ${requiredElixirs}.`;
-  if (gameState.elixirs === requiredElixirs) {
-    gameState.completed = true;
-    gameElements.message.textContent = "The first alignment is complete.";
-    updateHud();
-    showOverlay("complete");
+  gameState.progress.totalElixirs += 1;
+  if (gameState.elixirs === level.requiredElixirs) {
+    gameState.progress.levelsCompleted += 1;
+    gameElements.message.textContent = `${level.name} is complete.`;
+    transitionTo(GAME_STATES.LEVEL_COMPLETED);
     return;
   }
 
+  gameElements.message.textContent =
+    `Elixir gathered: ${gameState.elixirs} of ${level.requiredElixirs}.`;
   updateHud();
 }
 
 function getLiquidColor(temperature) {
-  const warmth = Math.max(0, Math.min(temperature / 100, 1));
+  const warmth = Math.max(0, Math.min(temperature / maxTemperature, 1));
   const red = Math.round(70 + 148 * warmth);
   const green = Math.round(202 - 90 * warmth);
   const blue = Math.round(176 - 105 * warmth);
@@ -700,12 +859,21 @@ function render() {
 }
 
 function gameLoop(timestamp) {
-  const deltaTime = Math.min((timestamp - (gameLoop.lastTimestamp || timestamp)) / 1000, 0.05);
-  gameLoop.lastTimestamp = timestamp;
+  gameState.animationFrameId = null;
+  const deltaTime = gameState.lastFrameTimestamp === null
+    ? 0
+    : Math.min(Math.max((timestamp - gameState.lastFrameTimestamp) / 1000, 0), 0.05);
+  gameState.lastFrameTimestamp = timestamp;
 
   update(deltaTime);
   render();
-  window.requestAnimationFrame(gameLoop);
+  scheduleGameLoop();
+}
+
+function scheduleGameLoop() {
+  if (gameState.animationFrameId === null) {
+    gameState.animationFrameId = window.requestAnimationFrame(gameLoop);
+  }
 }
 
 gameElements.heatButton.addEventListener("click", () => adjustTemperature(4));
@@ -720,6 +888,7 @@ gameElements.instructionsButton.addEventListener("click", () => {
 });
 
 updateHud();
+updateOverlay();
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
-window.requestAnimationFrame(gameLoop);
+scheduleGameLoop();
