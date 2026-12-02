@@ -168,6 +168,13 @@ const levels = [
   }
 ];
 const toRadians = (degrees) => degrees * Math.PI / 180;
+const flaskCollisionOutline = [
+  { x: -13, y: -4 }, { x: 13, y: -4 }, { x: 13, y: 25 },
+  { x: 15, y: 31 }, { x: 24, y: 43 }, { x: 34, y: 57 },
+  { x: 29, y: 72 }, { x: 22, y: 80 }, { x: 0, y: 84 },
+  { x: -22, y: 80 }, { x: -29, y: 72 }, { x: -34, y: 57 },
+  { x: -24, y: 43 }, { x: -15, y: 31 }, { x: -13, y: 25 }
+];
 const startingArmAngles = [-80, 45, 165].map(toRadians);
 const retrogradeInterval = 12;
 const retrogradeWarningDuration = 3;
@@ -511,9 +518,7 @@ function updateSentries(deltaTime) {
 
     const noiseX = gameState.noise.position.x * scene.width;
     const noiseY = gameState.noise.position.y * scene.height;
-    const sentryX = sentry.x * scene.width;
-    const sentryY = sentry.y * scene.height;
-    const noiseDistance = Math.hypot(sentryX - noiseX, sentryY - noiseY);
+    const noiseDistance = distanceToSentry({ x: noiseX, y: noiseY }, sentry);
     if (gameState.noise.level >= sentryNoiseThreshold && noiseDistance <= detectionRadius) {
       const loudness = (gameState.noise.level - sentryNoiseThreshold) / (100 - sentryNoiseThreshold);
       const proximity = 1 - noiseDistance / detectionRadius;
@@ -763,6 +768,10 @@ function getOrreryGeometry() {
   };
 }
 
+function getSceneScale() {
+  return Math.min(scene.width / 1000, scene.height / 520);
+}
+
 function getArmEndpoint(arm, angle, geometry) {
   const radius = geometry.armRadius * arm.length;
   return {
@@ -784,6 +793,7 @@ function measureArmConnection(armIndex, socket, geometry) {
     return { connected: false, angleAligned: false, collisionDetected: false };
   }
 
+  const scale = getSceneScale();
   const arm = gameState.arms[armIndex];
   const targetAngle = Math.atan2(socket.y - geometry.centerY, socket.x - geometry.centerX);
   const angleDifference = Math.atan2(
@@ -793,7 +803,9 @@ function measureArmConnection(armIndex, socket, geometry) {
   const angleAligned = Math.abs(angleDifference) <= toRadians(6);
   const endpoint = getArmEndpoint(arm, arm.angle, geometry);
   const distance = Math.hypot(endpoint.x - socket.x, endpoint.y - socket.y);
-  const collisionDetected = distance <= Math.max(12, geometry.armRadius * 0.12);
+  const socketRadius = Math.max(7, 12 * scale);
+  const planetRadius = Math.max(4, 7 * scale);
+  const collisionDetected = distance <= socketRadius + planetRadius + Math.max(2, 2 * scale);
 
   return {
     connected: angleAligned && collisionDetected,
@@ -1111,22 +1123,111 @@ function distanceToSegment(point, start, end) {
   return Math.hypot(point.x - nearestX, point.y - nearestY);
 }
 
+function getSentryBounds(sentry) {
+  const size = Math.max(getSceneScale(), 0.72);
+  const x = sentry.x * scene.width;
+  const y = sentry.y * scene.height;
+  return {
+    left: x - 8 * size,
+    right: x + 8 * size,
+    top: y - 24 * size,
+    bottom: y + 3 * size
+  };
+}
+
+function distanceToSentry(point, sentry) {
+  const bounds = getSentryBounds(sentry);
+  const dx = Math.max(bounds.left - point.x, 0, point.x - bounds.right);
+  const dy = Math.max(bounds.top - point.y, 0, point.y - bounds.bottom);
+  return Math.hypot(dx, dy);
+}
+
+function isPointInPolygon(point, vertices) {
+  let inside = false;
+
+  for (let index = 0, previousIndex = vertices.length - 1; index < vertices.length; previousIndex = index, index += 1) {
+    const current = vertices[index];
+    const previous = vertices[previousIndex];
+    const crossesRay = (current.y > point.y) !== (previous.y > point.y);
+    if (
+      crossesRay
+      && point.x < (previous.x - current.x) * (point.y - current.y) / (previous.y - current.y) + current.x
+    ) {
+      inside = !inside;
+    }
+  }
+
+  return inside;
+}
+
+function isPointInsideFlask(point, x, y, size) {
+  if (!size) return false;
+
+  const scaleX = size / 72;
+  const scaleY = size / 96;
+  const localPoint = { x: (point.x - x) / scaleX, y: (point.y - y) / scaleY };
+  return isPointInPolygon(localPoint, flaskCollisionOutline);
+}
+
+function isPointInsideSentry(point, sentry) {
+  const size = Math.max(getSceneScale(), 0.72);
+  const centerX = sentry.x * scene.width;
+  const centerY = sentry.y * scene.height - 11 * size;
+  const radiusX = 9 * size;
+  const radiusY = 16 * size;
+  const normalizedX = (point.x - centerX) / radiusX;
+  const normalizedY = (point.y - centerY) / radiusY;
+  return normalizedX * normalizedX + normalizedY * normalizedY <= 1;
+}
+
+function isPointOccludedFromArm(point) {
+  const scale = getSceneScale();
+  const geometry = getOrreryGeometry();
+  const hubRadius = Math.max(12, 30 * scale);
+  if (Math.hypot(point.x - geometry.centerX, point.y - geometry.centerY) <= hubRadius) {
+    return true;
+  }
+
+  if (
+    isPointInsideFlask(point, scene.width * 0.29, scene.height * 0.49, 66 * scale)
+    || isPointInsideFlask(point, scene.width * 0.71, scene.height * 0.48, 72 * scale)
+  ) {
+    return true;
+  }
+
+  if (currentLevel().sentriesEnabled) {
+    if (gameState.sentries.some((sentry) => isPointInsideSentry(point, sentry))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function findArmAtPoint(point) {
+  if (isPointOccludedFromArm(point)) return -1;
+
   const geometry = getOrreryGeometry();
   const center = { x: geometry.centerX, y: geometry.centerY };
+  const scale = getSceneScale();
   let closestIndex = -1;
   let closestDistance = Infinity;
 
   gameState.arms.forEach((arm, index) => {
     const endpoint = getArmEndpoint(arm, arm.angle, geometry);
     const distance = distanceToSegment(point, center, endpoint);
-    if (distance < closestDistance) {
+    const lineWidth = Math.max(2.5, (index === gameState.selectedArm ? 9 : 7) * scale);
+    const hitRadius = Math.max(12, lineWidth / 2 + 6 * scale);
+    const isCloser = distance < closestDistance - 0.5;
+    const tieBreaksForSelected = Math.abs(distance - closestDistance) <= 0.5
+      && index === gameState.selectedArm;
+    if (distance <= hitRadius && (isCloser || tieBreaksForSelected)) {
       closestDistance = distance;
       closestIndex = index;
     }
   });
 
-  return closestDistance <= 16 ? closestIndex : -1;
+  return closestIndex;
 }
 
 function rotateSelectedArm(direction) {
@@ -1493,6 +1594,7 @@ function transitionTo(nextState) {
 
   gameState.state = nextState;
   if (nextState === GAME_STATES.PLAYING) gameState.lastFrameTimestamp = null;
+  else canvas.classList.remove("is-arm-hover");
   updateHud();
   updateOverlay();
   if (nextState !== GAME_STATES.PLAYING) gameElements.overlayAction.focus();
@@ -1508,6 +1610,7 @@ function resetArmPositions() {
   gameState.draggingPointerId = null;
   gameState.lastDisplayedArmAngle = null;
   canvas.classList.remove("is-dragging");
+  canvas.classList.remove("is-arm-hover");
 }
 
 function resetRetrograde() {
@@ -2367,13 +2470,28 @@ function drawOrrery(width, height, scale, elapsed) {
   context.restore();
 }
 
-function drawConnectionSocket(x, y, scale, label, connected) {
+function drawConnectionSocket(x, y, scale, label, connection) {
   const radius = Math.max(7, 12 * scale);
-  const color = connected ? "#91e2a8" : "#e4bd76";
+  const color = connection.connected
+    ? "#91e2a8"
+    : connection.angleAligned
+      ? "#ef9d72"
+      : connection.collisionDetected
+        ? "#e9bd78"
+        : "#e4bd76";
   context.save();
 
   const glow = context.createRadialGradient(x, y, 1, x, y, radius * 2.4);
-  glow.addColorStop(0, connected ? "rgba(129, 238, 164, 0.55)" : "rgba(242, 188, 100, 0.4)");
+  glow.addColorStop(
+    0,
+    connection.connected
+      ? "rgba(129, 238, 164, 0.55)"
+      : connection.angleAligned
+        ? "rgba(239, 157, 114, 0.5)"
+        : connection.collisionDetected
+          ? "rgba(233, 189, 120, 0.46)"
+          : "rgba(242, 188, 100, 0.4)"
+  );
   glow.addColorStop(1, "rgba(226, 176, 97, 0)");
   context.fillStyle = glow;
   context.beginPath();
@@ -2395,7 +2513,7 @@ function drawConnectionSocket(x, y, scale, label, connected) {
   context.font = "9px 'Segoe UI', sans-serif";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = connected ? "#baf0c6" : "#f0d7a4";
+  context.fillStyle = connection.connected ? "#baf0c6" : color;
   context.fillText(label, x, y + radius + 9);
   context.restore();
 }
@@ -2536,14 +2654,14 @@ function drawConnectionMarkers(scale) {
     sockets.feed.y,
     scale,
     currentLevel().lanes.length > 1 ? `${lane.name.split(" ")[0]} FEED` : "FEED",
-    gameState.pathway.feedConnected
+    gameState.pathway.feed
   );
   drawConnectionSocket(
     sockets.flask.x,
     sockets.flask.y,
     scale,
     currentLevel().lanes.length > 1 ? `${lane.name.split(" ")[0]} RECEIVER` : "FLASK",
-    gameState.pathway.flaskConnected
+    gameState.pathway.flask
   );
 }
 
@@ -2704,6 +2822,7 @@ function handleArmPointerDown(event) {
   selectArm(armIndex);
   gameState.draggingArm = armIndex;
   gameState.draggingPointerId = event.pointerId;
+  canvas.classList.remove("is-arm-hover");
   canvas.classList.add("is-dragging");
   if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
   const center = getOrreryGeometry();
@@ -2712,7 +2831,12 @@ function handleArmPointerDown(event) {
 }
 
 function handleArmPointerMove(event) {
-  if (gameState.draggingArm === null || event.pointerId !== gameState.draggingPointerId) return;
+  if (gameState.draggingArm === null) {
+    const armIndex = isGameActive() ? findArmAtPoint(getCanvasPoint(event)) : -1;
+    canvas.classList.toggle("is-arm-hover", armIndex >= 0);
+    return;
+  }
+  if (event.pointerId !== gameState.draggingPointerId) return;
 
   const point = getCanvasPoint(event);
   const center = getOrreryGeometry();
@@ -2729,6 +2853,7 @@ function endArmDrag(event) {
   gameState.draggingArm = null;
   gameState.draggingPointerId = null;
   canvas.classList.remove("is-dragging");
+  canvas.classList.remove("is-arm-hover");
 }
 
 function gameLoop(timestamp) {
@@ -2770,6 +2895,7 @@ canvas.addEventListener("pointermove", handleArmPointerMove);
 canvas.addEventListener("pointerup", endArmDrag);
 canvas.addEventListener("pointercancel", endArmDrag);
 canvas.addEventListener("lostpointercapture", endArmDrag);
+canvas.addEventListener("pointerleave", () => canvas.classList.remove("is-arm-hover"));
 
 initializeLevelLanes();
 updateHud();

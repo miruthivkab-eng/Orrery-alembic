@@ -1085,6 +1085,10 @@ h1 span {
   width: 100%;
   height: clamp(280px, 53vw, 520px);
   touch-action: none;
+  cursor: default;
+}
+
+#game-canvas.is-arm-hover {
   cursor: grab;
 }
 
