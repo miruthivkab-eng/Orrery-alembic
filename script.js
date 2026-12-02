@@ -252,7 +252,7 @@ const gameState = {
       targetAngle: startingArmAngles[2],
       minAngle: toRadians(95),
       maxAngle: toRadians(235),
-      length: 0.98,
+      length: 0.84,
       color: "#d78569",
       retrogradeSpeed: toRadians(2.5)
     }
