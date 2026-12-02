@@ -26,6 +26,11 @@ const gameElements = {
   pauseButton: document.querySelector("#pause-button"),
   armButtons: document.querySelectorAll(".arm-select"),
   armAngleReadout: document.querySelector("#arm-angle-readout"),
+  pathwayStatus: document.querySelector("#pathway-status"),
+  pathwayTitle: document.querySelector("#pathway-title"),
+  pathwayDetail: document.querySelector("#pathway-detail"),
+  feedConnectionStatus: document.querySelector("#feed-connection-status"),
+  flaskConnectionStatus: document.querySelector("#flask-connection-status"),
   instructionsButton: document.querySelector("#instructions-button"),
   instructionsPanel: document.querySelector("#instructions-panel"),
   overlay: document.querySelector("#game-overlay"),
@@ -53,6 +58,7 @@ const levels = [
   { name: "The Gilded Eclipse", targetTemperature: 84, requiredElixirs: 3 }
 ];
 const toRadians = (degrees) => degrees * Math.PI / 180;
+const startingArmAngles = [-80, 45, 165].map(toRadians);
 const validTransitions = {
   [GAME_STATES.MENU]: [GAME_STATES.PLAYING],
   [GAME_STATES.PLAYING]: [
@@ -78,17 +84,17 @@ const gameState = {
   arms: [
     {
       label: "I",
-      angle: toRadians(-80),
-      targetAngle: toRadians(-80),
+      angle: startingArmAngles[0],
+      targetAngle: startingArmAngles[0],
       minAngle: toRadians(-150),
       maxAngle: toRadians(-10),
-      length: 0.54,
+      length: 0.63,
       color: "#7fc8c0"
     },
     {
       label: "II",
-      angle: toRadians(45),
-      targetAngle: toRadians(45),
+      angle: startingArmAngles[1],
+      targetAngle: startingArmAngles[1],
       minAngle: toRadians(-25),
       maxAngle: toRadians(115),
       length: 0.77,
@@ -96,8 +102,8 @@ const gameState = {
     },
     {
       label: "III",
-      angle: toRadians(165),
-      targetAngle: toRadians(165),
+      angle: startingArmAngles[2],
+      targetAngle: startingArmAngles[2],
       minAngle: toRadians(95),
       maxAngle: toRadians(235),
       length: 0.98,
@@ -108,6 +114,13 @@ const gameState = {
   draggingArm: null,
   draggingPointerId: null,
   lastDisplayedArmAngle: null,
+  pathway: {
+    feedConnected: false,
+    flaskConnected: false,
+    connected: false,
+    feed: { connected: false, angleAligned: false, collisionDetected: false },
+    flask: { connected: false, angleAligned: false, collisionDetected: false }
+  },
   lastDisplayedSecond: -1,
   lastFrameTimestamp: null,
   animationFrameId: null
@@ -129,6 +142,7 @@ function resizeCanvas() {
 
   scene.width = bounds.width;
   scene.height = bounds.height;
+  updatePathway();
   render();
 }
 
@@ -149,6 +163,7 @@ function update(deltaTime) {
       updateHud();
     }
   }
+  updatePathway();
 }
 
 function currentLevel() {
@@ -217,6 +232,97 @@ function getArmEndpoint(arm, angle, geometry) {
   };
 }
 
+function getPuzzleSockets() {
+  return {
+    feed: { x: scene.width * 0.34, y: scene.height * 0.25 },
+    flask: { x: scene.width * 0.71, y: scene.height * 0.48 }
+  };
+}
+
+function measureArmConnection(armIndex, socket, geometry) {
+  if (!scene.width || !scene.height) {
+    return { connected: false, angleAligned: false, collisionDetected: false };
+  }
+
+  const arm = gameState.arms[armIndex];
+  const targetAngle = Math.atan2(socket.y - geometry.centerY, socket.x - geometry.centerX);
+  const angleDifference = Math.atan2(
+    Math.sin(arm.angle - targetAngle),
+    Math.cos(arm.angle - targetAngle)
+  );
+  const angleAligned = Math.abs(angleDifference) <= toRadians(6);
+  const endpoint = getArmEndpoint(arm, arm.angle, geometry);
+  const distance = Math.hypot(endpoint.x - socket.x, endpoint.y - socket.y);
+  const collisionDetected = distance <= Math.max(12, geometry.armRadius * 0.12);
+
+  return {
+    connected: angleAligned && collisionDetected,
+    angleAligned,
+    collisionDetected
+  };
+}
+
+function updatePathwayFeedback() {
+  const { feedConnected, flaskConnected, connected, feed, flask } = gameState.pathway;
+  const state = connected ? "connected" : feedConnected || flaskConnected ? "partial" : "disconnected";
+  gameElements.pathwayStatus.dataset.state = state;
+  gameElements.pathwayTitle.textContent = connected
+    ? "Pathway aligned"
+    : feedConnected
+      ? "Feed pipe connected"
+      : flaskConnected
+        ? "Flask connected"
+        : "Pathway disconnected";
+
+  if (connected) {
+    gameElements.pathwayDetail.textContent = "Feed pipe → Inner arm → central hub → Middle arm → flask.";
+  } else if (feedConnected) {
+    gameElements.pathwayDetail.textContent = "Feed socket made. Align the Middle arm with the flask port.";
+  } else if (flaskConnected) {
+    gameElements.pathwayDetail.textContent = "Flask port made. Align the Inner arm with the feed pipe.";
+  } else {
+    gameElements.pathwayDetail.textContent = "Align the Inner arm with the feed pipe and the Middle arm with the flask.";
+  }
+
+  gameElements.feedConnectionStatus.textContent = getConnectionLabel("Feed", feed);
+  gameElements.flaskConnectionStatus.textContent = getConnectionLabel("Flask", flask);
+  gameElements.feedConnectionStatus.classList.toggle("is-connected", feedConnected);
+  gameElements.flaskConnectionStatus.classList.toggle("is-connected", flaskConnected);
+}
+
+function getConnectionLabel(label, connection) {
+  if (connection.connected) return `${label} · linked`;
+  if (connection.angleAligned) return `${label} · socket miss`;
+  if (connection.collisionDetected) return `${label} · angle off`;
+  return `${label} · waiting`;
+}
+
+function updatePathway() {
+  const sockets = getPuzzleSockets();
+  const geometry = getOrreryGeometry();
+  const feed = measureArmConnection(0, sockets.feed, geometry);
+  const flask = measureArmConnection(1, sockets.flask, geometry);
+  const nextPathway = {
+    feedConnected: feed.connected,
+    flaskConnected: flask.connected,
+    connected: feed.connected && flask.connected,
+    feed,
+    flask
+  };
+  const previous = gameState.pathway;
+  const connectionsChanged = previous.feedConnected !== nextPathway.feedConnected
+    || previous.flaskConnected !== nextPathway.flaskConnected;
+  const feedbackChanged = connectionsChanged
+    || previous.feed.angleAligned !== feed.angleAligned
+    || previous.feed.collisionDetected !== feed.collisionDetected
+    || previous.flask.angleAligned !== flask.angleAligned
+    || previous.flask.collisionDetected !== flask.collisionDetected;
+  gameState.pathway = nextPathway;
+
+  if (feedbackChanged) updatePathwayFeedback();
+  if (connectionsChanged) updateHud();
+}
+
 function getCanvasPoint(event) {
   const bounds = canvas.getBoundingClientRect();
   return {
@@ -262,6 +368,7 @@ function rotateSelectedArm(direction) {
 
 function getObjectiveText(ready) {
   const level = currentLevel();
+  if (!gameState.pathway.connected) return "Align the arms to connect the feed pipe to the flask.";
   if (ready) {
     const remaining = level.requiredElixirs - gameState.elixirs;
     return `Collect ${remaining} more elixir drop${remaining === 1 ? "" : "s"}.`;
@@ -308,14 +415,18 @@ function updateHud() {
       break;
     case GAME_STATES.PLAYING:
       gameElements.objective.textContent = getObjectiveText(ready);
-      gameElements.objectiveCaption.textContent = ready
-        ? "The flask is in its golden range"
-        : getTemperatureRange(level);
-      gameElements.statusText.textContent = ready
-        ? "Ready to distill"
-        : gameState.temperature > level.targetTemperature + targetTolerance
-          ? "Cooling required"
-          : "Warming";
+      gameElements.objectiveCaption.textContent = !gameState.pathway.connected
+        ? "Complete both arm-to-socket connections"
+        : ready
+          ? "The flask is in its golden range"
+          : getTemperatureRange(level);
+      gameElements.statusText.textContent = !gameState.pathway.connected
+        ? "Aligning pathway"
+        : ready
+          ? "Ready to distill"
+          : gameState.temperature > level.targetTemperature + targetTolerance
+            ? "Cooling required"
+            : "Warming";
       gameElements.status.dataset.state = "active";
       break;
     case GAME_STATES.PAUSED:
@@ -352,7 +463,7 @@ function updateHud() {
   gameElements.heatButton.disabled = !isGameActive() || gameState.temperature >= maxTemperature;
   gameElements.coolButton.disabled = !isGameActive() || gameState.temperature <= 0;
   gameElements.collectButton.disabled =
-    !isGameActive() || !ready || gameState.elixirs >= level.requiredElixirs;
+    !isGameActive() || !gameState.pathway.connected || !ready || gameState.elixirs >= level.requiredElixirs;
   gameElements.pauseButton.disabled =
     gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
   gameElements.pauseButton.textContent =
@@ -378,7 +489,7 @@ function updateOverlay() {
     [GAME_STATES.MENU]: {
       eyebrow: "A new experiment",
       title: currentLevel().name,
-      description: `Warm the flask to ${currentLevel().targetTemperature}°C, then gather three drops of celestial elixir.`,
+      description: `Align the Inner and Middle arms to connect the feed pipe to the flask. Then warm to ${currentLevel().targetTemperature}°C and collect three drops.`,
       action: "Begin experiment"
     },
     [GAME_STATES.PAUSED]: {
@@ -435,6 +546,18 @@ function transitionTo(nextState) {
   if (nextState !== GAME_STATES.PLAYING) gameElements.overlayAction.focus();
 }
 
+function resetArmPositions() {
+  gameState.arms.forEach((arm, index) => {
+    arm.angle = startingArmAngles[index];
+    arm.targetAngle = startingArmAngles[index];
+  });
+  gameState.selectedArm = 0;
+  gameState.draggingArm = null;
+  gameState.draggingPointerId = null;
+  gameState.lastDisplayedArmAngle = null;
+  canvas.classList.remove("is-dragging");
+}
+
 function resetRun() {
   gameState.levelIndex = 0;
   gameState.temperature = 20;
@@ -443,12 +566,16 @@ function resetRun() {
   gameState.progress.levelsCompleted = 0;
   gameState.progress.totalElixirs = 0;
   gameState.lastDisplayedSecond = -1;
+  resetArmPositions();
+  updatePathway();
 }
 
 function beginNextLevel() {
   gameState.levelIndex += 1;
   gameState.temperature = 20;
   gameState.elixirs = 0;
+  resetArmPositions();
+  updatePathway();
   transitionTo(GAME_STATES.PLAYING);
   gameElements.message.textContent = `${currentLevel().name} begins. Tune the flask.`;
   gameElements.pauseButton.focus();
@@ -516,7 +643,12 @@ function adjustTemperature(amount) {
 
 function collectElixir() {
   const level = currentLevel();
-  if (!isGameActive() || !isTemperatureReady() || gameState.elixirs >= level.requiredElixirs) return;
+  if (
+    !isGameActive()
+    || !gameState.pathway.connected
+    || !isTemperatureReady()
+    || gameState.elixirs >= level.requiredElixirs
+  ) return;
 
   gameState.elixirs += 1;
   gameState.progress.totalElixirs += 1;
@@ -887,11 +1019,12 @@ function drawWalkway(width, height, scale) {
   context.stroke();
 }
 
-function drawArm(arm, geometry, scale, selected) {
+function drawArm(arm, geometry, scale, selected, connected) {
   const endpoint = getArmEndpoint(arm, arm.angle, geometry);
   const center = { x: geometry.centerX, y: geometry.centerY };
   const radius = geometry.armRadius * arm.length;
   const lineWidth = Math.max(2.5, (selected ? 9 : 7) * scale);
+  const highlight = connected ? "#91e2a8" : selected ? "#f0ce8b" : "#986a3d";
 
   context.beginPath();
   context.arc(center.x, center.y, radius, arm.minAngle, arm.maxAngle);
@@ -909,10 +1042,10 @@ function drawArm(arm, geometry, scale, selected) {
   context.strokeStyle = "rgba(7, 9, 15, 0.88)";
   context.lineWidth = lineWidth + 4 * scale;
   context.stroke();
-  context.strokeStyle = selected ? "#f0ce8b" : "#986a3d";
+  context.strokeStyle = highlight;
   context.lineWidth = lineWidth;
   context.stroke();
-  context.strokeStyle = arm.color;
+  context.strokeStyle = connected ? "#dcffe2" : arm.color;
   context.lineWidth = Math.max(1, lineWidth * 0.28);
   context.stroke();
 
@@ -946,7 +1079,7 @@ function drawArm(arm, geometry, scale, selected) {
   context.fill();
   context.beginPath();
   context.arc(endpoint.x, endpoint.y, planetRadius, 0, Math.PI * 2);
-  context.fillStyle = arm.color;
+  context.fillStyle = connected ? "#91e2a8" : arm.color;
   context.fill();
   context.strokeStyle = "#fff0be";
   context.lineWidth = Math.max(1, scale);
@@ -954,14 +1087,18 @@ function drawArm(arm, geometry, scale, selected) {
 
   context.beginPath();
   context.arc(endpoint.x, endpoint.y, planetRadius + 3 * scale, 0, Math.PI * 2);
-  context.strokeStyle = selected ? "rgba(255, 232, 183, 0.95)" : "rgba(232, 198, 135, 0.55)";
+  context.strokeStyle = connected
+    ? "rgba(187, 255, 203, 0.96)"
+    : selected
+      ? "rgba(255, 232, 183, 0.95)"
+      : "rgba(232, 198, 135, 0.55)";
   context.lineWidth = Math.max(1, scale);
   context.stroke();
 
   const labelX = endpoint.x + Math.cos(arm.angle + Math.PI / 2) * 16 * scale;
   const labelY = endpoint.y + Math.sin(arm.angle + Math.PI / 2) * 16 * scale;
-  context.fillStyle = selected ? "rgba(26, 28, 35, 0.96)" : "rgba(18, 22, 31, 0.92)";
-  context.strokeStyle = selected ? "#e8bd78" : "rgba(194, 164, 117, 0.58)";
+  context.fillStyle = connected ? "rgba(18, 38, 29, 0.96)" : selected ? "rgba(26, 28, 35, 0.96)" : "rgba(18, 22, 31, 0.92)";
+  context.strokeStyle = connected ? "#8de1a2" : selected ? "#e8bd78" : "rgba(194, 164, 117, 0.58)";
   context.lineWidth = 1;
   context.beginPath();
   context.rect(labelX - 25, labelY - 9, 50, 18);
@@ -998,14 +1135,17 @@ function drawOrrery(width, height, scale, elapsed) {
   const drawOrder = gameState.arms.map((arm, index) => index)
     .sort((first, second) => Number(first === gameState.selectedArm) - Number(second === gameState.selectedArm));
   drawOrder.forEach((index) => {
-    drawArm(gameState.arms[index], geometry, scale, index === gameState.selectedArm);
+    const connected = index === 0
+      ? gameState.pathway.feedConnected
+      : index === 1 && gameState.pathway.flaskConnected;
+    drawArm(gameState.arms[index], geometry, scale, index === gameState.selectedArm, connected);
   });
 
   drawGear(centerX, centerY, 25 * scale, 12, elapsed * 0.12, scale);
   const coreGlow = context.createRadialGradient(centerX, centerY, 2, centerX, centerY, 46 * scale);
-  coreGlow.addColorStop(0, "rgba(255, 241, 190, 0.98)");
-  coreGlow.addColorStop(0.2, "rgba(255, 198, 95, 0.62)");
-  coreGlow.addColorStop(1, "rgba(255, 177, 80, 0)");
+  coreGlow.addColorStop(0, gameState.pathway.connected ? "rgba(213, 255, 220, 0.98)" : "rgba(255, 241, 190, 0.98)");
+  coreGlow.addColorStop(0.2, gameState.pathway.connected ? "rgba(112, 218, 145, 0.62)" : "rgba(255, 198, 95, 0.62)");
+  coreGlow.addColorStop(1, gameState.pathway.connected ? "rgba(91, 222, 147, 0)" : "rgba(255, 177, 80, 0)");
   context.fillStyle = coreGlow;
   context.beginPath();
   context.arc(centerX, centerY, 46 * scale, 0, Math.PI * 2);
@@ -1029,6 +1169,57 @@ function drawOrrery(width, height, scale, elapsed) {
   context.shadowBlur = 18 * scale;
   context.fill();
   context.restore();
+}
+
+function drawConnectionSocket(x, y, scale, label, connected) {
+  const radius = Math.max(7, 12 * scale);
+  const color = connected ? "#91e2a8" : "#e4bd76";
+  context.save();
+
+  const glow = context.createRadialGradient(x, y, 1, x, y, radius * 2.4);
+  glow.addColorStop(0, connected ? "rgba(129, 238, 164, 0.55)" : "rgba(242, 188, 100, 0.4)");
+  glow.addColorStop(1, "rgba(226, 176, 97, 0)");
+  context.fillStyle = glow;
+  context.beginPath();
+  context.arc(x, y, radius * 2.4, 0, Math.PI * 2);
+  context.fill();
+
+  context.beginPath();
+  context.arc(x, y, radius, 0, Math.PI * 2);
+  context.setLineDash([3 * scale, 2 * scale]);
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(1.2, 1.6 * scale);
+  context.stroke();
+  context.setLineDash([]);
+  context.beginPath();
+  context.arc(x, y, Math.max(2, 3 * scale), 0, Math.PI * 2);
+  context.fillStyle = color;
+  context.fill();
+
+  context.font = "9px 'Segoe UI', sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = connected ? "#baf0c6" : "#f0d7a4";
+  context.fillText(label, x, y + radius + 9);
+  context.restore();
+}
+
+function drawConnectionMarkers(scale) {
+  const sockets = getPuzzleSockets();
+  drawConnectionSocket(
+    sockets.feed.x,
+    sockets.feed.y,
+    scale,
+    "FEED",
+    gameState.pathway.feedConnected
+  );
+  drawConnectionSocket(
+    sockets.flask.x,
+    sockets.flask.y,
+    scale,
+    "FLASK",
+    gameState.pathway.flaskConnected
+  );
 }
 
 function render() {
@@ -1074,6 +1265,7 @@ function render() {
   drawOrrery(width, height, scale, elapsed);
   drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale);
   drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale);
+  drawConnectionMarkers(scale);
 
   drawGear(width * 0.5, height * 0.7, 17 * scale, 8, -elapsed * 0.24, scale);
 }
@@ -1177,4 +1369,5 @@ updateHud();
 updateOverlay();
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
+updatePathwayFeedback();
 scheduleGameLoop();

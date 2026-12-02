@@ -488,6 +488,86 @@ h1 span {
   font-variant-numeric: tabular-nums;
 }
 
+.pathway-status {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(198, 155, 94, 0.22);
+  border-radius: 7px;
+  background: rgba(15, 20, 30, 0.84);
+  color: #d3c4a4;
+}
+
+.pathway-indicator {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #d4a860;
+  box-shadow: 0 0 10px rgba(212, 168, 96, 0.4);
+}
+
+.pathway-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.pathway-copy strong {
+  color: #ecd5a6;
+  font-size: 0.74rem;
+}
+
+.pathway-copy span {
+  color: #9da3b0;
+  font-size: 0.67rem;
+  line-height: 1.4;
+}
+
+.pathway-connections {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.pathway-connections span {
+  padding: 5px 7px;
+  border: 1px solid rgba(205, 178, 132, 0.17);
+  border-radius: 999px;
+  color: #999eac;
+  font-size: 0.62rem;
+  white-space: nowrap;
+}
+
+.pathway-connections span.is-connected {
+  border-color: rgba(125, 213, 162, 0.46);
+  background: rgba(74, 145, 105, 0.14);
+  color: #a7e1b8;
+}
+
+.pathway-status[data-state="partial"] .pathway-indicator {
+  background: #e8bd78;
+  box-shadow: 0 0 10px rgba(232, 189, 120, 0.5);
+}
+
+.pathway-status[data-state="connected"] {
+  border-color: rgba(125, 213, 162, 0.42);
+  background: rgba(33, 68, 55, 0.42);
+}
+
+.pathway-status[data-state="connected"] .pathway-indicator {
+  background: #83d8a4;
+  box-shadow: 0 0 12px rgba(91, 222, 147, 0.7);
+}
+
+.pathway-status[data-state="connected"] .pathway-copy strong {
+  color: #b7edc4;
+}
+
 .canvas-frame {
   position: relative;
   overflow: hidden;
@@ -657,6 +737,19 @@ h1 span {
   .arm-select {
     flex: 1;
     justify-content: center;
+  }
+
+  .pathway-status {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .pathway-copy {
+    flex-basis: calc(100% - 24px);
+  }
+
+  .pathway-connections {
+    margin-left: 20px;
   }
 
   .board-heading {

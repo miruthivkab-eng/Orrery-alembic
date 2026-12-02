@@ -110,6 +110,18 @@
           </div>
         </section>
 
+        <div class="pathway-status" id="pathway-status" data-state="disconnected" role="status" aria-live="polite">
+          <span class="pathway-indicator" aria-hidden="true"></span>
+          <div class="pathway-copy">
+            <strong id="pathway-title">Pathway disconnected</strong>
+            <span id="pathway-detail">Align the Inner arm with the feed pipe and the Middle arm with the flask.</span>
+          </div>
+          <div class="pathway-connections" aria-label="Connection points">
+            <span id="feed-connection-status">Feed · waiting</span>
+            <span id="flask-connection-status">Flask · waiting</span>
+          </div>
+        </div>
+
         <section class="instructions-panel" id="instructions-panel" aria-labelledby="instructions-title" hidden>
           <div>
             <p class="eyebrow">Field notes</p>
@@ -117,6 +129,7 @@
           </div>
           <ol>
             <li>Begin the experiment to start the clockwork. Each study has its own target.</li>
+            <li>Connect the feed pipe to the receiver flask by aligning the Inner and Middle arms with their sockets.</li>
             <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
             <li>When the flask is in its golden range, collect three elixir drops.</li>
             <li>A temperature of <strong>100°C</strong> overheats the flask and ends the run.</li>
