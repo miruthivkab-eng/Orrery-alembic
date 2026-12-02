@@ -22,7 +22,8 @@ const gameElements = {
   message: document.querySelector("#game-message"),
   heatButton: document.querySelector("#heat-button"),
   coolButton: document.querySelector("#cool-button"),
-  collectButton: document.querySelector("#collect-button"),
+  activateButton: document.querySelector("#activate-button"),
+  activateButtonLabel: document.querySelector("#activate-button-label"),
   pauseButton: document.querySelector("#pause-button"),
   armButtons: document.querySelectorAll(".arm-select"),
   armAngleReadout: document.querySelector("#arm-angle-readout"),
@@ -31,6 +32,11 @@ const gameElements = {
   pathwayDetail: document.querySelector("#pathway-detail"),
   feedConnectionStatus: document.querySelector("#feed-connection-status"),
   flaskConnectionStatus: document.querySelector("#flask-connection-status"),
+  condensationPanel: document.querySelector("#condensation-panel"),
+  condensationStatus: document.querySelector("#condensation-status"),
+  condensationProgress: document.querySelector("#condensation-progress"),
+  condensationProgressFill: document.querySelector("#condensation-progress-fill"),
+  condensationProgressText: document.querySelector("#condensation-progress-text"),
   instructionsButton: document.querySelector("#instructions-button"),
   instructionsPanel: document.querySelector("#instructions-panel"),
   overlay: document.querySelector("#game-overlay"),
@@ -121,6 +127,10 @@ const gameState = {
     feed: { connected: false, angleAligned: false, collisionDetected: false },
     flask: { connected: false, angleAligned: false, collisionDetected: false }
   },
+  condensation: {
+    active: false,
+    progress: 0
+  },
   lastDisplayedSecond: -1,
   lastFrameTimestamp: null,
   animationFrameId: null
@@ -129,6 +139,7 @@ const gameState = {
 const orbitRadii = [0.19, 0.3, 0.41];
 const targetTolerance = 2;
 const maxTemperature = 100;
+const condensationDuration = 4;
 const armRotationStep = toRadians(5);
 const armRotationSpeed = 10;
 
@@ -164,6 +175,9 @@ function update(deltaTime) {
     }
   }
   updatePathway();
+  if (gameState.condensation.active) {
+    updateCondensation(gameState.state === GAME_STATES.PLAYING ? deltaTime : 0);
+  }
 }
 
 function currentLevel() {
@@ -323,6 +337,116 @@ function updatePathway() {
   if (connectionsChanged) updateHud();
 }
 
+function updateCondensationPanel() {
+  const level = currentLevel();
+  const requiredElixirs = level.requiredElixirs;
+  const cycleProgress = Math.floor(gameState.condensation.progress * 100);
+  const totalProgress = Math.round(
+    (gameState.elixirs + gameState.condensation.progress) / requiredElixirs * 100
+  );
+  const progressText = gameState.elixirs >= requiredElixirs
+    ? `${requiredElixirs} / ${requiredElixirs} drops · complete`
+    : `${gameState.elixirs} / ${requiredElixirs} drops · ${cycleProgress}% next drop`;
+
+  gameElements.condensationProgress.setAttribute("aria-valuenow", totalProgress);
+  gameElements.condensationProgress.setAttribute("aria-valuetext", progressText);
+  gameElements.condensationProgressFill.style.width = `${totalProgress}%`;
+  if (gameElements.condensationProgressText.textContent !== progressText) {
+    gameElements.condensationProgressText.textContent = progressText;
+  }
+
+  let state;
+  let status;
+  if (gameState.condensation.active && gameState.state === GAME_STATES.PAUSED) {
+    state = "paused";
+    status = `Paused at ${cycleProgress}% · resume to continue condensing.`;
+  } else if (gameState.condensation.active) {
+    state = "active";
+    status = "Vapor is flowing through the aligned orrery.";
+  } else if (gameState.elixirs >= requiredElixirs) {
+    state = "complete";
+    status = "The receiver holds all required elixir drops.";
+  } else if (!gameState.pathway.connected) {
+    state = "locked";
+    status = "Align the arms to establish the vapor pathway.";
+  } else if (!isTemperatureReady()) {
+    state = "locked";
+    status = getTemperatureRange(level);
+  } else {
+    state = "ready";
+    status = "Ready · activate the apparatus to condense vapor.";
+  }
+
+  gameElements.condensationPanel.dataset.state = state;
+  if (gameElements.condensationStatus.textContent !== status) {
+    gameElements.condensationStatus.textContent = status;
+  }
+}
+
+function activateApparatus() {
+  const level = currentLevel();
+  if (isGameActive() && gameState.condensation.active) {
+    gameState.condensation.active = false;
+    gameElements.message.textContent = "Condensation stopped. Your partial progress is preserved.";
+    updateHud();
+    return;
+  }
+
+  if (
+    !isGameActive()
+    || !gameState.pathway.connected
+    || !isTemperatureReady()
+    || gameState.elixirs >= level.requiredElixirs
+  ) return;
+
+  gameState.condensation.active = true;
+  gameElements.message.textContent = "The condenser is drawing vapor through the aligned arms.";
+  updateHud();
+}
+
+function updateCondensation(deltaTime) {
+  if (!gameState.condensation.active) return;
+
+  if (!gameState.pathway.connected) {
+    gameState.condensation.active = false;
+    gameState.condensation.progress = 0;
+    gameElements.message.textContent = "The pathway broke. Realign the arms before condensing.";
+    updateHud();
+    return;
+  }
+
+  if (!isTemperatureReady()) {
+    gameState.condensation.active = false;
+    gameElements.message.textContent = "The flask left its target range. Retune it to continue condensing.";
+    updateHud();
+    return;
+  }
+
+  gameState.condensation.progress = Math.min(
+    1,
+    gameState.condensation.progress + deltaTime / condensationDuration
+  );
+  updateCondensationPanel();
+  if (gameState.condensation.progress < 1) return;
+
+  const level = currentLevel();
+  gameState.condensation.active = false;
+  gameState.condensation.progress = 0;
+  gameState.elixirs += 1;
+  gameState.progress.totalElixirs += 1;
+
+  if (gameState.elixirs === level.requiredElixirs) {
+    gameState.progress.levelsCompleted += 1;
+    gameElements.message.textContent = `${level.name} is complete.`;
+    transitionTo(GAME_STATES.LEVEL_COMPLETED);
+    return;
+  }
+
+  gameElements.message.textContent =
+    `Elixir condensed: ${gameState.elixirs} of ${level.requiredElixirs} drops.`;
+  updateHud();
+}
+
 function getCanvasPoint(event) {
   const bounds = canvas.getBoundingClientRect();
   return {
@@ -369,9 +493,9 @@ function rotateSelectedArm(direction) {
 function getObjectiveText(ready) {
   const level = currentLevel();
   if (!gameState.pathway.connected) return "Align the arms to connect the feed pipe to the flask.";
+  if (gameState.condensation.active) return "Vapor is condensing into liquid elixir.";
   if (ready) {
-    const remaining = level.requiredElixirs - gameState.elixirs;
-    return `Collect ${remaining} more elixir drop${remaining === 1 ? "" : "s"}.`;
+    return `Activate the apparatus to condense ${level.requiredElixirs - gameState.elixirs} more elixir drops.`;
   }
   return gameState.temperature > level.targetTemperature + targetTolerance
     ? `Cool the flask to ${level.targetTemperature}°C.`
@@ -417,16 +541,20 @@ function updateHud() {
       gameElements.objective.textContent = getObjectiveText(ready);
       gameElements.objectiveCaption.textContent = !gameState.pathway.connected
         ? "Complete both arm-to-socket connections"
-        : ready
-          ? "The flask is in its golden range"
-          : getTemperatureRange(level);
-      gameElements.statusText.textContent = !gameState.pathway.connected
-        ? "Aligning pathway"
-        : ready
-          ? "Ready to distill"
-          : gameState.temperature > level.targetTemperature + targetTolerance
-            ? "Cooling required"
-            : "Warming";
+        : gameState.condensation.active
+          ? `${Math.floor(gameState.condensation.progress * 100)}% of this drop condensed`
+          : ready
+            ? "The apparatus is ready to condense"
+            : getTemperatureRange(level);
+      gameElements.statusText.textContent = gameState.condensation.active
+        ? "Condensing vapor"
+        : !gameState.pathway.connected
+          ? "Aligning pathway"
+          : ready
+            ? "Ready to condense"
+            : gameState.temperature > level.targetTemperature + targetTolerance
+              ? "Cooling required"
+              : "Warming";
       gameElements.status.dataset.state = "active";
       break;
     case GAME_STATES.PAUSED:
@@ -460,15 +588,26 @@ function updateHud() {
       throw new Error(`Unknown game state: ${gameState.state}`);
   }
 
-  gameElements.heatButton.disabled = !isGameActive() || gameState.temperature >= maxTemperature;
-  gameElements.coolButton.disabled = !isGameActive() || gameState.temperature <= 0;
-  gameElements.collectButton.disabled =
-    !isGameActive() || !gameState.pathway.connected || !ready || gameState.elixirs >= level.requiredElixirs;
+  gameElements.heatButton.disabled =
+    !isGameActive() || gameState.condensation.active || gameState.temperature >= maxTemperature;
+  gameElements.coolButton.disabled =
+    !isGameActive() || gameState.condensation.active || gameState.temperature <= 0;
+  gameElements.activateButton.disabled =
+    !isGameActive()
+    || (!gameState.condensation.active && (
+      !gameState.pathway.connected
+      || !ready
+      || gameState.elixirs >= level.requiredElixirs
+    ));
+  gameElements.activateButtonLabel.textContent = gameState.condensation.active
+    ? (gameState.state === GAME_STATES.PAUSED ? "Paused" : "Stop condenser")
+    : "Activate apparatus";
   gameElements.pauseButton.disabled =
     gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
   gameElements.pauseButton.textContent =
     gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
   updateArmControls();
+  updateCondensationPanel();
 }
 
 function getTemperatureRange(level) {
@@ -489,13 +628,13 @@ function updateOverlay() {
     [GAME_STATES.MENU]: {
       eyebrow: "A new experiment",
       title: currentLevel().name,
-      description: `Align the Inner and Middle arms to connect the feed pipe to the flask. Then warm to ${currentLevel().targetTemperature}°C and collect three drops.`,
+      description: `Align the Inner and Middle arms, tune the flask to ${currentLevel().targetTemperature}°C, then activate the apparatus to condense three drops of elixir.`,
       action: "Begin experiment"
     },
     [GAME_STATES.PAUSED]: {
       eyebrow: "Clockwork suspended",
       title: "Experiment paused",
-      description: "Take a moment. Your temperature, elixir progress, and timer are preserved.",
+      description: "Take a moment. Your temperature, condensation progress, elixir count, and timer are preserved.",
       action: "Resume experiment"
     },
     [GAME_STATES.LEVEL_COMPLETED]: isFinalLevel()
@@ -508,7 +647,7 @@ function updateOverlay() {
       : {
           eyebrow: "A successful distillation",
           title: "Study complete",
-          description: `The ${currentLevel().name} is aligned. Continue to ${levels[gameState.levelIndex + 1].name}.`,
+          description: `${currentLevel().name} is complete. Continue to ${levels[gameState.levelIndex + 1].name}.`,
           action: "Continue to next level"
         },
     [GAME_STATES.GAME_OVER]: {
@@ -566,6 +705,8 @@ function resetRun() {
   gameState.progress.levelsCompleted = 0;
   gameState.progress.totalElixirs = 0;
   gameState.lastDisplayedSecond = -1;
+  gameState.condensation.active = false;
+  gameState.condensation.progress = 0;
   resetArmPositions();
   updatePathway();
 }
@@ -574,6 +715,8 @@ function beginNextLevel() {
   gameState.levelIndex += 1;
   gameState.temperature = 20;
   gameState.elixirs = 0;
+  gameState.condensation.active = false;
+  gameState.condensation.progress = 0;
   resetArmPositions();
   updatePathway();
   transitionTo(GAME_STATES.PLAYING);
@@ -638,29 +781,6 @@ function adjustTemperature(amount) {
   }
 
   gameElements.message.textContent = `Flask temperature: ${gameState.temperature}°C.`;
-  updateHud();
-}
-
-function collectElixir() {
-  const level = currentLevel();
-  if (
-    !isGameActive()
-    || !gameState.pathway.connected
-    || !isTemperatureReady()
-    || gameState.elixirs >= level.requiredElixirs
-  ) return;
-
-  gameState.elixirs += 1;
-  gameState.progress.totalElixirs += 1;
-  if (gameState.elixirs === level.requiredElixirs) {
-    gameState.progress.levelsCompleted += 1;
-    gameElements.message.textContent = `${level.name} is complete.`;
-    transitionTo(GAME_STATES.LEVEL_COMPLETED);
-    return;
-  }
-
-  gameElements.message.textContent =
-    `Elixir gathered: ${gameState.elixirs} of ${level.requiredElixirs}.`;
   updateHud();
 }
 
@@ -865,7 +985,7 @@ function drawPipe(points, thickness, scale) {
   context.restore();
 }
 
-function drawFlask(x, y, size, liquidColor, elapsed, scale) {
+function drawFlask(x, y, size, liquidColor, elapsed, scale, liquidFill) {
   context.save();
   context.translate(x, y);
   context.scale(size / 72, size / 96);
@@ -893,21 +1013,33 @@ function drawFlask(x, y, size, liquidColor, elapsed, scale) {
 
   context.save();
   context.beginPath();
-  context.moveTo(-27, 62);
-  context.quadraticCurveTo(0, 57, 27, 62);
-  context.lineTo(26, 73);
-  context.quadraticCurveTo(18, 81, 0, 81);
-  context.quadraticCurveTo(-20, 81, -26, 73);
+  context.moveTo(-22, 43);
+  context.quadraticCurveTo(-31, 57, -25, 73);
+  context.quadraticCurveTo(-21, 81, 0, 81);
+  context.quadraticCurveTo(21, 81, 25, 73);
+  context.quadraticCurveTo(31, 57, 22, 43);
+  context.quadraticCurveTo(12, 31, 10, 26);
+  context.lineTo(-10, 26);
+  context.quadraticCurveTo(-12, 31, -22, 43);
   context.closePath();
   context.clip();
-  const liquid = context.createLinearGradient(0, 58, 0, 82);
+  const fill = Math.max(0, Math.min(liquidFill, 0.82));
+  const surfaceY = 80 - fill * 52;
+  const liquid = context.createLinearGradient(0, surfaceY, 0, 82);
   liquid.addColorStop(0, liquidColor);
   liquid.addColorStop(1, "rgba(22, 47, 54, 0.92)");
   context.fillStyle = liquid;
-  context.fillRect(-30, 59, 60, 25);
+  context.beginPath();
+  context.moveTo(-32, surfaceY);
+  context.quadraticCurveTo(0, surfaceY - 1.5 + Math.sin(elapsed * 1.4) * 0.7, 32, surfaceY);
+  context.lineTo(32, 84);
+  context.lineTo(-32, 84);
+  context.closePath();
+  context.fill();
 
-  for (let index = 0; index < 4; index += 1) {
-    const bubbleY = 76 - ((elapsed * 18 + index * 17) % 26);
+  for (let index = 0; index < 4 && fill > 0.04; index += 1) {
+    const bubbleDepth = Math.max(3, 80 - surfaceY);
+    const bubbleY = 79 - ((elapsed * 18 + index * 17) % bubbleDepth);
     const bubbleX = Math.sin(elapsed * 1.2 + index * 2.4) * 10;
     context.beginPath();
     context.arc(bubbleX, bubbleY, 1.2 + (index % 2) * 0.7, 0, Math.PI * 2);
@@ -1204,6 +1336,57 @@ function drawConnectionSocket(x, y, scale, label, connected) {
   context.restore();
 }
 
+function drawVaporParticles(width, height, scale) {
+  if (!gameState.condensation.active || !gameState.pathway.connected) return;
+
+  const sockets = getPuzzleSockets();
+  const geometry = getOrreryGeometry();
+  const points = [
+    { x: width * 0.29, y: height * 0.49 - 15 * scale },
+    sockets.feed,
+    { x: geometry.centerX, y: geometry.centerY },
+    sockets.flask
+  ];
+  const segmentLengths = points.slice(1).map((point, index) =>
+    Math.hypot(point.x - points[index].x, point.y - points[index].y)
+  );
+  const totalLength = segmentLengths.reduce((total, length) => total + length, 0);
+
+  context.save();
+  context.fillStyle = "rgba(205, 255, 242, 0.92)";
+  context.strokeStyle = "rgba(155, 238, 221, 0.58)";
+  context.lineWidth = Math.max(1, 1.4 * scale);
+  context.shadowColor = "#8fffe1";
+  context.shadowBlur = 9 * scale;
+
+  for (let index = 0; index < 14; index += 1) {
+    let remaining = ((scene.elapsed / (condensationDuration * 1.35) + index / 14) % 1) * totalLength;
+    let segmentIndex = 0;
+    while (segmentIndex < segmentLengths.length - 1 && remaining > segmentLengths[segmentIndex]) {
+      remaining -= segmentLengths[segmentIndex];
+      segmentIndex += 1;
+    }
+
+    const start = points[segmentIndex];
+    const end = points[segmentIndex + 1];
+    const segmentLength = segmentLengths[segmentIndex];
+    const fraction = segmentLength === 0 ? 0 : remaining / segmentLength;
+    const x = start.x + (end.x - start.x) * fraction;
+    const y = start.y + (end.y - start.y) * fraction;
+    const radius = Math.max(1.3, (1.8 + (index % 3) * 0.45) * scale);
+
+    context.globalAlpha = 0.56 + 0.32 * Math.sin(scene.elapsed * 5 + index);
+    context.beginPath();
+    context.moveTo(x - (end.x - start.x) * 0.025, y - (end.y - start.y) * 0.025);
+    context.lineTo(x, y);
+    context.stroke();
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.restore();
+}
+
 function drawConnectionMarkers(scale) {
   const sockets = getPuzzleSockets();
   drawConnectionSocket(
@@ -1263,8 +1446,10 @@ function render() {
 
   drawWalkway(width, height, scale);
   drawOrrery(width, height, scale, elapsed);
-  drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale);
-  drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale);
+  drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale, 0.36);
+  const receiverFill = Math.min(0.82, (gameState.elixirs + gameState.condensation.progress) * 0.23);
+  drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale, receiverFill);
+  drawVaporParticles(width, height, scale);
   drawConnectionMarkers(scale);
 
   drawGear(width * 0.5, height * 0.7, 17 * scale, 8, -elapsed * 0.24, scale);
@@ -1347,7 +1532,7 @@ function scheduleGameLoop() {
 
 gameElements.heatButton.addEventListener("click", () => adjustTemperature(4));
 gameElements.coolButton.addEventListener("click", () => adjustTemperature(-4));
-gameElements.collectButton.addEventListener("click", collectElixir);
+gameElements.activateButton.addEventListener("click", activateApparatus);
 gameElements.pauseButton.addEventListener("click", togglePause);
 gameElements.overlayAction.addEventListener("click", handleOverlayAction);
 gameElements.armButtons.forEach((button, index) => {

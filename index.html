@@ -54,7 +54,7 @@
             </div>
           </div>
           <div class="hud-card elixir-card">
-            <span class="hud-label">Elixir collected</span>
+            <span class="hud-label">Elixir distilled</span>
             <strong class="metric-value"><span id="elixir-count">0</span><span class="metric-unit">/ 3</span></strong>
             <span class="elixir-pips" aria-hidden="true">
               <i></i><i></i><i></i>
@@ -75,8 +75,8 @@
               Heat <span aria-hidden="true">+</span>4°
             </button>
           </div>
-          <button class="control-button collect-button" id="collect-button" type="button" disabled>
-            <span aria-hidden="true">✦</span> Collect elixir
+          <button class="control-button collect-button" id="activate-button" type="button" disabled>
+            <span aria-hidden="true">✦</span> <span id="activate-button-label">Activate apparatus</span>
           </button>
           <div class="utility-controls">
             <button class="control-button utility-button" id="instructions-button" type="button" aria-expanded="false" aria-controls="instructions-panel">
@@ -122,6 +122,27 @@
           </div>
         </div>
 
+        <section class="condensation-panel" id="condensation-panel" data-state="idle" aria-label="Condensation progress">
+          <div class="condensation-heading">
+            <div>
+              <p class="eyebrow">Distillation cycle</p>
+              <strong id="condensation-status">Align the arms and tune the flask to begin.</strong>
+            </div>
+            <span id="condensation-progress-text">0 / 3 drops · 0% next drop</span>
+          </div>
+          <div
+            class="condensation-track"
+            id="condensation-progress"
+            role="progressbar"
+            aria-label="Condensation progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <span id="condensation-progress-fill"></span>
+          </div>
+        </section>
+
         <section class="instructions-panel" id="instructions-panel" aria-labelledby="instructions-title" hidden>
           <div>
             <p class="eyebrow">Field notes</p>
@@ -131,7 +152,7 @@
             <li>Begin the experiment to start the clockwork. Each study has its own target.</li>
             <li>Connect the feed pipe to the receiver flask by aligning the Inner and Middle arms with their sockets.</li>
             <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
-            <li>When the flask is in its golden range, collect three elixir drops.</li>
+            <li>When the flask is in its golden range and the pathway is aligned, activate the apparatus. Each completed cycle condenses one drop into the receiver flask.</li>
             <li>A temperature of <strong>100°C</strong> overheats the flask and ends the run.</li>
             <li>Drag an orrery arm or press <strong>1–3</strong> to select one and <strong>←/→</strong> or <strong>A/D</strong> to rotate it.</li>
           </ol>
@@ -140,7 +161,7 @@
         <div class="canvas-frame">
           <canvas
             id="game-canvas"
-            aria-label="Steampunk celestial laboratory with an animated orrery"
+            aria-label="Steampunk celestial laboratory with an animated orrery and vapor condensation"
             role="img"
           >
             Your browser does not support HTML Canvas.
@@ -149,7 +170,7 @@
             <div class="overlay-card">
               <p class="eyebrow" id="overlay-eyebrow">A new experiment</p>
               <h3 id="overlay-title">The First Alignment</h3>
-              <p id="overlay-description">Warm the flask to 72°C, then gather three drops of celestial elixir.</p>
+              <p id="overlay-description">Align the arms and tune the flask to 72°C. Activate the apparatus to condense three drops of celestial elixir.</p>
               <button class="control-button collect-button overlay-action" id="overlay-action" type="button">
                 Begin experiment
               </button>
