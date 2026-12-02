@@ -1277,6 +1277,23 @@ body {
   color: var(--accent);
 }
 
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 2px 0;
+  border-top: 1px solid rgba(201, 202, 220, 0.1);
+  color: #9298a9;
+  font-size: 0.68rem;
+}
+
+.site-footer span:first-child {
+  color: #d5c7aa;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
 @media (max-width: 600px) {
   .game-shell {
     width: min(100% - 28px, 1000px);
