@@ -252,6 +252,28 @@ h1 span {
   text-transform: uppercase;
 }
 
+.temperature-card {
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.temperature-card[data-temperature-state="warning"] {
+  border-color: rgba(240, 198, 111, 0.42);
+  animation: temperature-warning-pulse 2.4s ease-in-out infinite;
+}
+
+.temperature-card[data-temperature-state="critical"] {
+  border-color: rgba(241, 92, 75, 0.58);
+  animation: temperature-critical-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes temperature-warning-pulse {
+  50% { box-shadow: 0 0 14px rgba(240, 198, 111, 0.16); }
+}
+
+@keyframes temperature-critical-pulse {
+  50% { box-shadow: 0 0 18px rgba(241, 92, 75, 0.24); }
+}
+
 .temperature-card[data-temperature-state="safe"] .temperature-state {
   color: #a7dbbd;
 }
@@ -915,6 +937,7 @@ h1 span {
   border: 1px solid rgba(126, 181, 153, 0.2);
   border-radius: 7px;
   background: rgba(15, 23, 28, 0.84);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
 
 .sentry-panel[hidden] {
@@ -981,11 +1004,21 @@ h1 span {
 .sentry-panel[data-state="suspicious"] {
   border-color: rgba(240, 198, 111, 0.52);
   background: rgba(50, 39, 23, 0.78);
+  animation: sentry-suspicious-pulse 2.2s ease-in-out infinite;
 }
 
 .sentry-panel[data-state="alerted"] {
   border-color: rgba(241, 111, 92, 0.65);
   background: rgba(55, 27, 29, 0.84);
+  animation: sentry-alert-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes sentry-suspicious-pulse {
+  50% { box-shadow: 0 0 12px rgba(240, 198, 111, 0.14); }
+}
+
+@keyframes sentry-alert-pulse {
+  50% { box-shadow: 0 0 16px rgba(241, 92, 75, 0.24); }
 }
 
 .sentry-panel[data-state="alerted"] .sentry-awareness-copy strong {
@@ -1432,5 +1465,14 @@ h1 span {
   .control-button {
     padding: 0 9px;
     font-size: 0.72rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .temperature-card[data-temperature-state="warning"],
+  .temperature-card[data-temperature-state="critical"],
+  .sentry-panel[data-state="suspicious"],
+  .sentry-panel[data-state="alerted"] {
+    animation: none;
   }
 }

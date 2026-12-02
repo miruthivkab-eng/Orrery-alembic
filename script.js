@@ -482,9 +482,10 @@ function update(deltaTime) {
     if (gameState.state === GAME_STATES.PLAYING) {
       gameState.arms.forEach((arm) => {
         const difference = arm.targetAngle - arm.angle;
+        const smoothing = 1 - Math.exp(-armRotationSpeed * deltaTime);
         arm.angle = Math.abs(difference) < 0.0005
           ? arm.targetAngle
-          : arm.angle + difference * Math.min(deltaTime * armRotationSpeed, 1);
+          : arm.angle + difference * smoothing;
       });
       updateRetrograde(deltaTime);
       gameState.elapsed += deltaTime;
@@ -2157,7 +2158,46 @@ function drawPipe(points, thickness, scale) {
   context.restore();
 }
 
-function drawFlask(x, y, size, liquidColor, elapsed, scale, liquidFill) {
+function drawFlaskWarning(x, y, size, scale, temperatureState, elapsed) {
+  if (temperatureState === "safe") return;
+
+  const pulse = 0.5 + 0.5 * Math.sin(elapsed * (temperatureState === "critical" ? 6 : 3.5));
+  const warningColor = temperatureState === "critical" ? "#f16b59" : "#efc36e";
+  context.save();
+  context.globalAlpha = 0.14 + pulse * 0.2;
+  context.strokeStyle = warningColor;
+  context.lineWidth = (2.5 + pulse * 2) * scale;
+  context.beginPath();
+  context.ellipse(x, y + size * 0.43, size * 0.55, size * 0.48, 0, 0, Math.PI * 2);
+  context.stroke();
+  context.globalAlpha = 0.55 + pulse * 0.35;
+  context.lineWidth = Math.max(1, scale);
+  context.setLineDash([5 * scale, 4 * scale]);
+  context.lineDashOffset = -elapsed * 10 * scale;
+  context.stroke();
+  context.setLineDash([]);
+
+  if (temperatureState === "critical") {
+    context.globalAlpha = 0.28 + pulse * 0.24;
+    context.lineWidth = Math.max(1, scale);
+    for (let index = 0; index < 3; index += 1) {
+      const offset = (index - 1) * size * 0.12;
+      const drift = Math.sin(elapsed * 4 + index * 1.7) * size * 0.025;
+      context.beginPath();
+      context.moveTo(x + offset, y - size * 0.04);
+      context.quadraticCurveTo(
+        x + offset - drift,
+        y - size * 0.13,
+        x + offset + drift,
+        y - size * 0.23
+      );
+      context.stroke();
+    }
+  }
+  context.restore();
+}
+
+function drawFlask(x, y, size, liquidColor, elapsed, scale, liquidFill, isHeated, isFilling) {
   context.save();
   context.translate(x, y);
   context.scale(size / 72, size / 96);
@@ -2201,18 +2241,34 @@ function drawFlask(x, y, size, liquidColor, elapsed, scale, liquidFill) {
   liquid.addColorStop(0, liquidColor);
   liquid.addColorStop(1, "rgba(22, 47, 54, 0.92)");
   context.fillStyle = liquid;
+  const surfaceWave = Math.sin(elapsed * (isFilling ? 3.2 : 1.4)) * (isFilling ? 1.8 : 0.7);
   context.beginPath();
   context.moveTo(-32, surfaceY);
-  context.quadraticCurveTo(0, surfaceY - 1.5 + Math.sin(elapsed * 1.4) * 0.7, 32, surfaceY);
+  context.quadraticCurveTo(0, surfaceY - 1.5 + surfaceWave, 32, surfaceY);
   context.lineTo(32, 84);
   context.lineTo(-32, 84);
   context.closePath();
   context.fill();
 
-  for (let index = 0; index < 4 && fill > 0.04; index += 1) {
+  if (isFilling && fill > 0.04) {
+    context.beginPath();
+    context.moveTo(-22, surfaceY);
+    context.quadraticCurveTo(
+      0,
+      surfaceY - 1 + Math.sin(elapsed * 5) * 1.1,
+      22,
+      surfaceY
+    );
+    context.strokeStyle = `rgba(236, 255, 224, ${0.42 + Math.sin(elapsed * 4) * 0.12})`;
+    context.lineWidth = 1.4;
+    context.stroke();
+  }
+
+  const bubbleCount = isFilling ? 7 : 4;
+  for (let index = 0; index < bubbleCount && fill > 0.04; index += 1) {
     const bubbleDepth = Math.max(3, 80 - surfaceY);
     const bubbleY = 79 - ((elapsed * 18 + index * 17) % bubbleDepth);
-    const bubbleX = Math.sin(elapsed * 1.2 + index * 2.4) * 10;
+    const bubbleX = Math.sin(elapsed * (isFilling ? 1.8 : 1.2) + index * 2.4) * 10;
     context.beginPath();
     context.arc(bubbleX, bubbleY, 1.2 + (index % 2) * 0.7, 0, Math.PI * 2);
     context.fillStyle = "rgba(235, 250, 221, 0.8)";
@@ -2250,6 +2306,15 @@ function drawFlask(x, y, size, liquidColor, elapsed, scale, liquidFill) {
   context.fillStyle = "rgba(8, 12, 18, 0.45)";
   context.fill();
   context.restore();
+
+  drawFlaskWarning(
+    x,
+    y,
+    size,
+    scale,
+    isHeated ? getTemperatureState(gameState.temperature) : "safe",
+    elapsed
+  );
 }
 
 function drawWalkway(width, height, scale) {
@@ -2378,6 +2443,12 @@ function drawSentry(sentry, width, height, scale) {
     : awareness >= 30
       ? "#e8bd78"
       : "#8bc5a8";
+  const alertPulse = 0.5 + 0.5 * Math.sin(scene.elapsed * (2.5 + awareness * 0.035) + sentry.id);
+  const lanternColor = awareness >= 70
+    ? `rgba(241, 107, 89, ${0.38 + alertPulse * 0.34})`
+    : awareness >= 30
+      ? `rgba(240, 198, 111, ${0.32 + alertPulse * 0.3})`
+      : `rgba(255, 207, 116, ${0.25 + alertPulse * 0.2})`;
 
   context.save();
   context.beginPath();
@@ -2416,14 +2487,34 @@ function drawSentry(sentry, width, height, scale) {
     x + 7 * size, y - 10 * size, 0,
     x + 7 * size, y - 10 * size, 11 * size
   );
-  lanternGlow.addColorStop(0, "rgba(255, 207, 116, 0.78)");
+  lanternGlow.addColorStop(0, lanternColor);
   lanternGlow.addColorStop(1, "rgba(255, 207, 116, 0)");
   context.fillStyle = lanternGlow;
   context.fillRect(x - 4 * size, y - 21 * size, 22 * size, 22 * size);
   context.beginPath();
   context.arc(x + 7 * size, y - 10 * size, 2.5 * size, 0, Math.PI * 2);
-  context.fillStyle = "#f3c779";
+  context.fillStyle = awareness >= 70 ? "#ff8c79" : "#f3c779";
   context.fill();
+
+  if (awareness >= 30) {
+    const ringProgress = (scene.elapsed * 0.9 + sentry.id * 0.27) % 1;
+    context.globalAlpha = (1 - ringProgress) * (0.28 + awareness / 150);
+    context.beginPath();
+    context.arc(
+      x,
+      y - 10 * size,
+      (8 + ringProgress * 15) * size,
+      0,
+      Math.PI * 2
+    );
+    context.setLineDash([3 * size, 5 * size]);
+    context.lineDashOffset = -scene.elapsed * 9 * size;
+    context.strokeStyle = alertColor;
+    context.lineWidth = Math.max(1, 1.2 * size);
+    context.stroke();
+    context.setLineDash([]);
+    context.globalAlpha = 1;
+  }
 
   const awarenessWidth = 24 * size;
   const awarenessX = x - awarenessWidth / 2;
@@ -2592,16 +2683,41 @@ function drawOrrery(width, height, scale, elapsed) {
   const radiusY = Math.min(height * 0.3, width * 0.14);
 
   orbitRadii.forEach((orbit, index) => {
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 1.8 + index * 1.7);
+    const orbitX = radiusX * orbit / 0.41;
+    const orbitY = radiusY * orbit / 0.41;
+    const rotationDirection = index % 2 === 0 ? 1 : -1;
     context.save();
     context.translate(centerX, centerY);
-    context.rotate((index % 2 === 0 ? 1 : -1) * elapsed * (0.025 + index * 0.01));
+    context.rotate(rotationDirection * elapsed * (0.025 + index * 0.01));
     context.beginPath();
-    context.ellipse(0, 0, radiusX * orbit / 0.41, radiusY * orbit / 0.41, 0, 0, Math.PI * 2);
+    context.ellipse(0, 0, orbitX, orbitY, 0, 0, Math.PI * 2);
     context.strokeStyle = index === 2
-      ? "rgba(225, 180, 103, 0.78)"
-      : "rgba(219, 195, 149, 0.48)";
-    context.lineWidth = (index === 2 ? 2 : 1.4) * scale;
+      ? `rgba(240, 190, 112, ${0.08 + pulse * 0.08})`
+      : `rgba(151, 211, 210, ${0.05 + pulse * 0.06})`;
+    context.lineWidth = (index === 2 ? 7 : 5) * scale;
     context.stroke();
+    context.beginPath();
+    context.ellipse(0, 0, orbitX, orbitY, 0, 0, Math.PI * 2);
+    context.strokeStyle = index === 2
+      ? `rgba(240, 198, 111, ${0.55 + pulse * 0.28})`
+      : `rgba(195, 218, 198, ${0.32 + pulse * 0.22})`;
+    context.lineWidth = (index === 2 ? 1.8 : 1.3) * scale;
+    context.stroke();
+
+    const planetAngle = elapsed * (index % 2 === 0 ? 0.34 : -0.43) + index * 2.1;
+    const planetX = Math.cos(planetAngle) * orbitX;
+    const planetY = Math.sin(planetAngle) * orbitY;
+    context.beginPath();
+    context.arc(planetX, planetY, 4.5 * scale, 0, Math.PI * 2);
+    context.fillStyle = index === 2
+      ? `rgba(245, 196, 115, ${0.14 + pulse * 0.12})`
+      : `rgba(160, 225, 216, ${0.12 + pulse * 0.1})`;
+    context.fill();
+    context.beginPath();
+    context.arc(planetX, planetY, 1.8 * scale, 0, Math.PI * 2);
+    context.fillStyle = index === 2 ? "#ffe0a0" : "#c5f0e2";
+    context.fill();
     context.restore();
   });
 
@@ -2725,11 +2841,7 @@ function drawVaporParticles(width, height, scale) {
   const totalLength = segmentLengths.reduce((total, length) => total + length, 0);
 
   context.save();
-  context.fillStyle = "rgba(205, 255, 242, 0.92)";
-  context.strokeStyle = "rgba(155, 238, 221, 0.58)";
   context.lineWidth = Math.max(1, 1.4 * scale);
-  context.shadowColor = "#8fffe1";
-  context.shadowBlur = 9 * scale;
 
   for (let index = 0; index < 14; index += 1) {
     let remaining = ((scene.elapsed / (condensationDuration * 1.35) + index / 14) % 1) * totalLength;
@@ -2743,18 +2855,47 @@ function drawVaporParticles(width, height, scale) {
     const end = points[segmentIndex + 1];
     const segmentLength = segmentLengths[segmentIndex];
     const fraction = segmentLength === 0 ? 0 : remaining / segmentLength;
-    const x = start.x + (end.x - start.x) * fraction;
-    const y = start.y + (end.y - start.y) * fraction;
+    const directionX = segmentLength === 0 ? 0 : (end.x - start.x) / segmentLength;
+    const directionY = segmentLength === 0 ? 0 : (end.y - start.y) / segmentLength;
+    const drift = Math.sin(scene.elapsed * 4.2 + index * 1.6) * 2.2 * scale;
+    const x = start.x + (end.x - start.x) * fraction - directionY * drift;
+    const y = start.y + (end.y - start.y) * fraction + directionX * drift;
     const radius = Math.max(1.3, (1.8 + (index % 3) * 0.45) * scale);
 
     context.globalAlpha = 0.56 + 0.32 * Math.sin(scene.elapsed * 5 + index);
     context.beginPath();
-    context.moveTo(x - (end.x - start.x) * 0.025, y - (end.y - start.y) * 0.025);
+    context.arc(x, y, radius * 2.4, 0, Math.PI * 2);
+    context.fillStyle = "rgba(143, 255, 225, 0.1)";
+    context.fill();
+    context.beginPath();
+    context.moveTo(x - directionX * 5 * scale, y - directionY * 5 * scale);
     context.lineTo(x, y);
+    context.strokeStyle = "rgba(155, 238, 221, 0.48)";
     context.stroke();
     context.beginPath();
     context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = "rgba(205, 255, 242, 0.92)";
     context.fill();
+  }
+
+  for (let index = 0; index < 5; index += 1) {
+    const phase = (scene.elapsed * 0.42 + index / 5) % 1;
+    const drift = Math.sin(scene.elapsed * 1.7 + index * 2.3) * 3 * scale;
+    const wispY = sockets.flask.y - (10 + phase * 14) * scale;
+    context.globalAlpha = (1 - phase) * 0.24;
+    context.beginPath();
+    context.ellipse(
+      sockets.flask.x + drift,
+      wispY,
+      (2.5 + phase * 2) * scale,
+      (4 + phase * 2) * scale,
+      drift * 0.08,
+      0,
+      Math.PI * 2
+    );
+    context.strokeStyle = "rgba(207, 255, 240, 0.75)";
+    context.lineWidth = Math.max(1, scale);
+    context.stroke();
   }
   context.restore();
 }
@@ -2945,7 +3086,9 @@ function render() {
     isLeftSource ? getLiquidColor(gameState.temperature) : inactiveFlaskColor,
     elapsed,
     scale,
-    isLeftReceiver ? receiverFill : 0.36
+    isLeftReceiver ? receiverFill : 0.36,
+    isLeftSource,
+    gameState.condensation.active && isLeftReceiver
   );
   drawFlask(
     width * 0.71,
@@ -2954,7 +3097,9 @@ function render() {
     isLeftSource ? inactiveFlaskColor : getLiquidColor(gameState.temperature),
     elapsed + 1.4,
     scale,
-    isLeftReceiver ? 0.36 : receiverFill
+    isLeftReceiver ? 0.36 : receiverFill,
+    !isLeftSource,
+    gameState.condensation.active && !isLeftReceiver
   );
   drawVaporParticles(width, height, scale);
   drawCollectionAnimation(width, height, scale);
