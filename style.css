@@ -238,6 +238,32 @@ h1 span {
   font-size: 0.75rem;
 }
 
+.temperature-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.temperature-state {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.temperature-card[data-temperature-state="safe"] .temperature-state {
+  color: #a7dbbd;
+}
+
+.temperature-card[data-temperature-state="warning"] .temperature-state {
+  color: #f0c66f;
+}
+
+.temperature-card[data-temperature-state="critical"] .temperature-state {
+  color: #f28a70;
+}
+
 .temperature-track {
   position: relative;
   height: 5px;
@@ -253,7 +279,22 @@ h1 span {
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #6bbcc6, #e8bd78, #e97855);
-  transition: width 180ms ease;
+  transition: width 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+.temperature-card[data-temperature-state="safe"] #temperature-fill {
+  background: linear-gradient(90deg, #63aebc, #a7dbbd);
+  box-shadow: 0 0 7px rgba(111, 202, 174, 0.42);
+}
+
+.temperature-card[data-temperature-state="warning"] #temperature-fill {
+  background: linear-gradient(90deg, #d6a858, #f0c66f);
+  box-shadow: 0 0 8px rgba(240, 198, 111, 0.48);
+}
+
+.temperature-card[data-temperature-state="critical"] #temperature-fill {
+  background: linear-gradient(90deg, #de845f, #f15c4b);
+  box-shadow: 0 0 9px rgba(241, 92, 75, 0.62);
 }
 
 .temperature-target {

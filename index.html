@@ -45,10 +45,13 @@
             <strong id="objective-value">Warm the flask to 72°C.</strong>
             <span class="hud-caption" id="objective-caption">Target range: 70–74°C</span>
           </div>
-          <div class="hud-card temperature-card">
-            <span class="hud-label">Flask temperature</span>
+          <div class="hud-card temperature-card" data-temperature-state="safe">
+            <div class="temperature-heading">
+              <span class="hud-label">Flask temperature</span>
+              <span class="temperature-state" id="temperature-state">Safe</span>
+            </div>
             <strong class="metric-value"><span id="temperature-value">20</span><span class="metric-unit">°C</span></strong>
-            <div class="temperature-track" role="meter" aria-label="Flask temperature" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20">
+            <div class="temperature-track" role="meter" aria-label="Flask temperature" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20" aria-valuetext="20°C · Safe">
               <span id="temperature-fill"></span>
               <i class="temperature-target" aria-hidden="true"></i>
             </div>
@@ -198,9 +201,9 @@
           <ol>
             <li>Begin the experiment to start the clockwork. Each study has its own target.</li>
             <li>Connect the feed pipe to the receiver flask by aligning the Inner and Middle arms with their sockets.</li>
-            <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
+            <li>The condenser warms the flask at <strong>2°C/s</strong>; when stopped, it cools toward the level target at 1.5°C/s. Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune it.</li>
             <li>When the flask is in its golden range and the pathway is aligned, activate the apparatus to produce one drop. Collect it to isolate a pure elixir that counts toward the study.</li>
-            <li>A temperature of <strong>100°C</strong> overheats the flask and ends the run.</li>
+            <li>The meter is safe below 70°C, warning at 70°C, and critical at 90°C. Reaching <strong>100°C</strong> overheats the flask and ends the run.</li>
             <li>Drag an orrery arm or press <strong>1–3</strong> to select one and <strong>←/→</strong> or <strong>A/D</strong> to rotate it.</li>
           </ol>
         </section>

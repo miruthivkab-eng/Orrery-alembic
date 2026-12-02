@@ -12,7 +12,9 @@ const gameElements = {
   statusText: document.querySelector("#machine-status-text"),
   objective: document.querySelector("#objective-value"),
   objectiveCaption: document.querySelector("#objective-caption"),
+  temperatureCard: document.querySelector(".temperature-card"),
   temperature: document.querySelector("#temperature-value"),
+  temperatureState: document.querySelector("#temperature-state"),
   temperatureMeter: document.querySelector(".temperature-track"),
   temperatureFill: document.querySelector("#temperature-fill"),
   temperatureTarget: document.querySelector(".temperature-target"),
@@ -91,6 +93,7 @@ const gameState = {
   state: GAME_STATES.MENU,
   levelIndex: 0,
   temperature: 20,
+  passiveCoolingActive: false,
   elixirsProduced: 0,
   elixirsCollected: 0,
   elapsed: 0,
@@ -155,6 +158,11 @@ const gameState = {
 const orbitRadii = [0.19, 0.3, 0.41];
 const targetTolerance = 2;
 const maxTemperature = 100;
+const ambientTemperature = 20;
+const warningTemperature = 70;
+const criticalTemperature = 90;
+const condensationHeatingRate = 2;
+const passiveCoolingRate = 1.5;
 const condensationDuration = 4;
 const collectionDuration = 1.25;
 const armRotationStep = toRadians(5);
@@ -193,6 +201,7 @@ function update(deltaTime) {
   }
   updatePathway();
   const processDelta = gameState.state === GAME_STATES.PLAYING ? deltaTime : 0;
+  if (processDelta > 0) updateTemperature(processDelta);
   if (gameState.condensation.active) updateCondensation(processDelta);
   if (gameState.collection.active) updateCollection(processDelta);
 }
@@ -203,6 +212,36 @@ function currentLevel() {
 
 function isTemperatureReady() {
   return Math.abs(gameState.temperature - currentLevel().targetTemperature) <= targetTolerance;
+}
+
+function getTemperatureState(temperature) {
+  if (temperature >= criticalTemperature) return "critical";
+  if (temperature >= warningTemperature) return "warning";
+  return "safe";
+}
+
+function updateTemperature(deltaTime) {
+  const previousTemperature = gameState.temperature;
+  if (gameState.condensation.active) {
+    gameState.temperature += condensationHeatingRate * deltaTime;
+    gameState.passiveCoolingActive = false;
+  } else if (gameState.passiveCoolingActive) {
+    const coolingTarget = Math.max(ambientTemperature, currentLevel().targetTemperature);
+    if (gameState.temperature > coolingTarget) {
+      gameState.temperature = Math.max(
+        coolingTarget,
+        gameState.temperature - passiveCoolingRate * deltaTime
+      );
+    }
+    if (gameState.temperature <= coolingTarget) gameState.passiveCoolingActive = false;
+  }
+
+  if (gameState.temperature >= maxTemperature) {
+    triggerOverheating();
+    return;
+  }
+
+  if (Math.floor(gameState.temperature) !== Math.floor(previousTemperature)) updateHud();
 }
 
 function isGameActive() {
@@ -436,6 +475,7 @@ function activateApparatus() {
   const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
   if (isGameActive() && gameState.condensation.active) {
     gameState.condensation.active = false;
+    gameState.passiveCoolingActive = true;
     gameElements.message.textContent = "Condensation stopped. Your partial progress is preserved.";
     updateHud();
     return;
@@ -451,6 +491,7 @@ function activateApparatus() {
   ) return;
 
   gameState.condensation.active = true;
+  gameState.passiveCoolingActive = false;
   gameElements.message.textContent = "The condenser is drawing vapor through the aligned arms.";
   updateHud();
 }
@@ -475,15 +516,9 @@ function updateCondensation(deltaTime) {
 
   if (!gameState.pathway.connected) {
     gameState.condensation.active = false;
+    gameState.passiveCoolingActive = true;
     gameState.condensation.progress = 0;
     gameElements.message.textContent = "The pathway broke. Realign the arms before condensing.";
-    updateHud();
-    return;
-  }
-
-  if (!isTemperatureReady()) {
-    gameState.condensation.active = false;
-    gameElements.message.textContent = "The flask left its target range. Retune it to continue condensing.";
     updateHud();
     return;
   }
@@ -497,6 +532,7 @@ function updateCondensation(deltaTime) {
 
   const level = currentLevel();
   gameState.condensation.active = false;
+  gameState.passiveCoolingActive = true;
   gameState.condensation.progress = 0;
   gameState.elixirsProduced += 1;
   gameState.progress.totalProducedElixirs += 1;
@@ -623,9 +659,19 @@ function updateHud() {
   gameElements.levelProgress.textContent =
     `${gameState.progress.levelsCompleted} / ${levelCount} studies complete · `
     + `${gameState.progress.totalProducedElixirs} produced / ${gameState.progress.totalCollectedElixirs} isolated`;
-  gameElements.temperature.textContent = gameState.temperature;
-  gameElements.temperatureMeter.setAttribute("aria-valuenow", gameState.temperature);
-  gameElements.temperatureFill.style.width = `${gameState.temperature}%`;
+  const temperature = Math.floor(gameState.temperature);
+  const temperatureState = getTemperatureState(gameState.temperature);
+  gameElements.temperature.textContent = temperature;
+  gameElements.temperatureCard.dataset.temperatureState = temperatureState;
+  gameElements.temperatureState.textContent =
+    temperatureState.charAt(0).toUpperCase() + temperatureState.slice(1);
+  gameElements.temperatureMeter.setAttribute("aria-valuenow", temperature);
+  gameElements.temperatureMeter.setAttribute(
+    "aria-valuetext",
+    `${temperature}°C · ${gameElements.temperatureState.textContent}`
+  );
+  gameElements.temperatureFill.style.width =
+    `${Math.min(gameState.temperature / maxTemperature * 100, 100)}%`;
   gameElements.temperatureTarget.style.left = `${level.targetTemperature}%`;
   gameElements.elixirCount.textContent = gameState.elixirsCollected;
   gameElements.timer.textContent = formatTime(gameState.elapsed);
@@ -827,6 +873,7 @@ function resetArmPositions() {
 function resetRun() {
   gameState.levelIndex = 0;
   gameState.temperature = 20;
+  gameState.passiveCoolingActive = false;
   gameState.elixirsProduced = 0;
   gameState.elixirsCollected = 0;
   gameState.elapsed = 0;
@@ -845,6 +892,7 @@ function resetRun() {
 function beginNextLevel() {
   gameState.levelIndex += 1;
   gameState.temperature = 20;
+  gameState.passiveCoolingActive = false;
   gameState.elixirsProduced = 0;
   gameState.elixirsCollected = 0;
   gameState.condensation.active = false;
@@ -908,14 +956,24 @@ function adjustTemperature(amount) {
   if (!isGameActive()) return;
 
   gameState.temperature = Math.max(0, Math.min(maxTemperature, gameState.temperature + amount));
+  gameState.passiveCoolingActive =
+    amount < 0 && gameState.temperature > currentLevel().targetTemperature;
   if (gameState.temperature >= maxTemperature) {
-    gameElements.message.textContent = "The flask overheated. The run has ended.";
-    transitionTo(GAME_STATES.GAME_OVER);
+    triggerOverheating();
     return;
   }
 
-  gameElements.message.textContent = `Flask temperature: ${gameState.temperature}°C.`;
+  gameElements.message.textContent = `Flask temperature: ${Math.floor(gameState.temperature)}°C.`;
   updateHud();
+}
+
+function triggerOverheating() {
+  gameState.temperature = maxTemperature;
+  gameState.condensation.active = false;
+  gameState.passiveCoolingActive = false;
+  gameState.collection.active = false;
+  gameElements.message.textContent = "The flask overheated. The run has ended.";
+  transitionTo(GAME_STATES.GAME_OVER);
 }
 
 function getLiquidColor(temperature) {
