@@ -57,16 +57,56 @@
             </div>
           </div>
           <div class="hud-card elixir-card">
-            <span class="hud-label">Pure elixir collected</span>
-            <strong class="metric-value"><span id="elixir-count">0</span><span class="metric-unit">/ 3</span></strong>
+            <span class="hud-label" id="elixir-label">Pure elixir collected</span>
+            <strong class="metric-value"><span id="elixir-count">0</span><span class="metric-unit">/ <span id="elixir-required">1</span></span></strong>
             <span class="elixir-pips" aria-hidden="true">
               <i></i><i></i><i></i>
             </span>
             <span class="elixir-production-status" id="elixir-production-status">0 produced · 0 awaiting isolation</span>
           </div>
           <div class="hud-card timer-card">
-            <span class="hud-label">Experiment time</span>
+            <span class="hud-label" id="timer-label">Experiment time</span>
             <strong class="metric-value"><time id="game-timer">00:00</time></strong>
+          </div>
+        </section>
+
+        <section class="tutorial-panel" id="tutorial-panel" aria-label="Guided tutorial objectives" hidden>
+          <div class="tutorial-heading">
+            <p class="eyebrow">Guided study</p>
+            <strong id="tutorial-current-step">Step 1 of 4 · Align the alembic</strong>
+            <span>Complete the four steps to isolate one pure elixir. This practice room has no retrograde motion or sentry threat.</span>
+          </div>
+          <ol class="tutorial-objectives">
+            <li data-tutorial-step="0">Connect the feed and receiver arms</li>
+            <li data-tutorial-step="1">Tune the flask into its safe range</li>
+            <li data-tutorial-step="2">Condense one vapor drop</li>
+            <li data-tutorial-step="3">Isolate the pure elixir</li>
+          </ol>
+        </section>
+
+        <section class="dual-lane-panel" id="dual-lane-panel" aria-label="Dual target progress" hidden>
+          <p class="eyebrow">Dual-target study · complete both lanes</p>
+          <div class="dual-lane-cards">
+            <article class="lane-card" data-lane-index="0" data-state="active">
+              <div class="lane-card-heading">
+                <span>Lane A</span>
+                <strong id="lane-name-0">Solar target</strong>
+              </div>
+              <span class="lane-progress-copy" id="lane-status-0">Align the feed and flask arms.</span>
+              <div class="lane-progress-track" id="lane-progress-0" role="progressbar" aria-label="Lane A elixir isolation" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+                <span id="lane-progress-fill-0"></span>
+              </div>
+            </article>
+            <article class="lane-card" data-lane-index="1" data-state="locked">
+              <div class="lane-card-heading">
+                <span>Lane B</span>
+                <strong id="lane-name-1">Lunar target</strong>
+              </div>
+              <span class="lane-progress-copy" id="lane-status-1">Waiting for Lane A.</span>
+              <div class="lane-progress-track" id="lane-progress-1" role="progressbar" aria-label="Lane B elixir isolation" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+                <span id="lane-progress-fill-1"></span>
+              </div>
+            </article>
           </div>
         </section>
 
@@ -223,12 +263,12 @@
             <h3 id="instructions-title">How to play</h3>
           </div>
           <ol>
-            <li>Begin the experiment to start the clockwork. Each study has its own target.</li>
-            <li>Connect the feed pipe to the receiver flask by aligning the Inner and Middle arms with their sockets.</li>
-            <li>The condenser warms the flask at <strong>2°C/s</strong>; when stopped, it cools toward the level target at 1.5°C/s. Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune it.</li>
-            <li>Arms II and III reverse every 12 seconds. The HUD countdown and glowing arm arcs warn 3 seconds ahead.</li>
-            <li>Sentries patrol the walkway and hear noise within 46% of the canvas's shorter edge. Repeated mechanical actions raise awareness; let noise fade or wait until the patrol is farther away. A fully alerted sentry ends the run.</li>
-            <li>When the flask is in its golden range and the pathway is aligned, activate the apparatus to produce one drop. Collect it to isolate a pure elixir that counts toward the study.</li>
+            <li>Begin the experiment to start the clockwork. Follow the guided objectives and lane indicators.</li>
+            <li>Align the marked feed and receiver sockets with the named arms. Select arms with <strong>1–3</strong>, then use <strong>←/→</strong> or <strong>A/D</strong>; you can also drag an arm.</li>
+            <li>The condenser warms the active flask at <strong>2°C/s</strong>; after stopping, it cools toward that target at 1.5°C/s. Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune it.</li>
+            <li id="retrograde-instruction">Arms II and III reverse every 12 seconds. The HUD countdown and glowing arm arcs warn 3 seconds ahead.</li>
+            <li id="sentry-instruction">Sentries patrol the walkway and hear noise within 46% of the canvas's shorter edge. Repeated mechanical actions raise awareness; let noise fade or wait until the patrol is farther away. A fully alerted sentry ends the run.</li>
+            <li>With the pathway aligned and the flask in its golden range, activate the apparatus to condense one drop. Collect it to isolate a pure elixir.</li>
             <li>The meter is safe below 70°C, warning at 70°C, and critical at 90°C. Reaching <strong>100°C</strong> overheats the flask and ends the run.</li>
             <li>Drag an orrery arm or press <strong>1–3</strong> to select one and <strong>←/→</strong> or <strong>A/D</strong> to rotate it.</li>
           </ol>

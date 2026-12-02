@@ -13,15 +13,19 @@ const gameElements = {
   objective: document.querySelector("#objective-value"),
   objectiveCaption: document.querySelector("#objective-caption"),
   temperatureCard: document.querySelector(".temperature-card"),
+  temperatureLabel: document.querySelector(".temperature-card .hud-label"),
   temperature: document.querySelector("#temperature-value"),
   temperatureState: document.querySelector("#temperature-state"),
   temperatureMeter: document.querySelector(".temperature-track"),
   temperatureFill: document.querySelector("#temperature-fill"),
   temperatureTarget: document.querySelector(".temperature-target"),
   elixirCount: document.querySelector("#elixir-count"),
+  elixirLabel: document.querySelector("#elixir-label"),
+  elixirRequired: document.querySelector("#elixir-required"),
   elixirPips: document.querySelectorAll(".elixir-pips i"),
   elixirProductionStatus: document.querySelector("#elixir-production-status"),
   timer: document.querySelector("#game-timer"),
+  timerLabel: document.querySelector("#timer-label"),
   message: document.querySelector("#game-message"),
   heatButton: document.querySelector("#heat-button"),
   coolButton: document.querySelector("#cool-button"),
@@ -58,6 +62,13 @@ const gameElements = {
   collectionTransferText: document.querySelector("#collection-transfer-text"),
   instructionsButton: document.querySelector("#instructions-button"),
   instructionsPanel: document.querySelector("#instructions-panel"),
+  retrogradeInstruction: document.querySelector("#retrograde-instruction"),
+  sentryInstruction: document.querySelector("#sentry-instruction"),
+  tutorialPanel: document.querySelector("#tutorial-panel"),
+  tutorialCurrentStep: document.querySelector("#tutorial-current-step"),
+  tutorialObjectives: document.querySelectorAll("[data-tutorial-step]"),
+  dualLanePanel: document.querySelector("#dual-lane-panel"),
+  laneCards: document.querySelectorAll(".lane-card"),
   overlay: document.querySelector("#game-overlay"),
   overlayEyebrow: document.querySelector("#overlay-eyebrow"),
   overlayTitle: document.querySelector("#overlay-title"),
@@ -78,9 +89,82 @@ const GAME_STATES = Object.freeze({
   RESTART: "restart"
 });
 const levels = [
-  { name: "The First Alignment", targetTemperature: 72, requiredElixirs: 3 },
-  { name: "Mercury's Bloom", targetTemperature: 56, requiredElixirs: 3 },
-  { name: "The Gilded Eclipse", targetTemperature: 84, requiredElixirs: 3 }
+  {
+    name: "The First Alignment",
+    targetTemperature: 72,
+    requiredElixirs: 1,
+    temperatureTolerance: 2,
+    tutorial: true,
+    retrogradeEnabled: false,
+    sentriesEnabled: false,
+    timeLimit: null,
+    lanes: [{
+      name: "Practice lane",
+      targetTemperature: 72,
+      requiredElixirs: 1,
+      feedArmIndex: 0,
+      flaskArmIndex: 1,
+      feedSocket: { x: 0.34, y: 0.25 },
+      flaskSocket: { x: 0.71, y: 0.48 },
+      sourceFlask: { x: 0.29, y: 0.49 },
+      receiverSide: "right"
+    }]
+  },
+  {
+    name: "Mercury's Bloom",
+    targetTemperature: 56,
+    requiredElixirs: 2,
+    temperatureTolerance: 1,
+    tutorial: false,
+    retrogradeEnabled: true,
+    sentriesEnabled: true,
+    timeLimit: 150,
+    lanes: [
+      {
+        name: "Solar lane",
+        targetTemperature: 56,
+        requiredElixirs: 1,
+        feedArmIndex: 0,
+        flaskArmIndex: 1,
+        feedSocket: { x: 0.34, y: 0.25 },
+        flaskSocket: { x: 0.71, y: 0.48 },
+        sourceFlask: { x: 0.29, y: 0.49 },
+        receiverSide: "right"
+      },
+      {
+        name: "Lunar lane",
+        targetTemperature: 84,
+        requiredElixirs: 1,
+        feedArmIndex: 0,
+        flaskArmIndex: 2,
+        feedSocket: { x: 0.66, y: 0.25 },
+        flaskSocket: { x: 0.27, y: 0.48 },
+        sourceFlask: { x: 0.71, y: 0.48 },
+        receiverSide: "left"
+      }
+    ]
+  },
+  {
+    name: "The Gilded Eclipse",
+    targetTemperature: 84,
+    requiredElixirs: 3,
+    temperatureTolerance: 2,
+    tutorial: false,
+    retrogradeEnabled: true,
+    sentriesEnabled: true,
+    timeLimit: null,
+    lanes: [{
+      name: "Aether lane",
+      targetTemperature: 84,
+      requiredElixirs: 3,
+      feedArmIndex: 0,
+      flaskArmIndex: 1,
+      feedSocket: { x: 0.34, y: 0.25 },
+      flaskSocket: { x: 0.71, y: 0.48 },
+      sourceFlask: { x: 0.29, y: 0.49 },
+      receiverSide: "right"
+    }]
+  }
 ];
 const toRadians = (degrees) => degrees * Math.PI / 180;
 const startingArmAngles = [-80, 45, 165].map(toRadians);
@@ -121,6 +205,8 @@ const validTransitions = {
 const gameState = {
   state: GAME_STATES.MENU,
   levelIndex: 0,
+  activeLaneIndex: 0,
+  laneProgress: [],
   temperature: 20,
   passiveCoolingActive: false,
   gameOverReason: null,
@@ -128,6 +214,7 @@ const gameState = {
   elixirsProduced: 0,
   elixirsCollected: 0,
   elapsed: 0,
+  levelElapsed: 0,
   progress: {
     levelsCompleted: 0,
     totalProducedElixirs: 0,
@@ -252,8 +339,15 @@ function update(deltaTime) {
       });
       updateRetrograde(deltaTime);
       gameState.elapsed += deltaTime;
+      gameState.levelElapsed += deltaTime;
+      if (currentLevel().timeLimit && gameState.levelElapsed >= currentLevel().timeLimit) {
+        gameState.levelElapsed = currentLevel().timeLimit;
+        triggerTimeExpired();
+      }
       updateArmControls();
-      const displayedSecond = Math.floor(gameState.elapsed);
+      const displayedSecond = Math.floor(
+        currentLevel().timeLimit ? gameState.levelElapsed : gameState.elapsed
+      );
       if (displayedSecond !== gameState.lastDisplayedSecond) {
         gameState.lastDisplayedSecond = displayedSecond;
         updateHud();
@@ -272,6 +366,117 @@ function currentLevel() {
   return levels[gameState.levelIndex];
 }
 
+function currentLane() {
+  return currentLevel().lanes[gameState.activeLaneIndex];
+}
+
+function getTemperatureTolerance() {
+  return currentLevel().temperatureTolerance || targetTolerance;
+}
+
+function createPathwayState() {
+  return {
+    feedConnected: false,
+    flaskConnected: false,
+    connected: false,
+    feed: { connected: false, angleAligned: false, collisionDetected: false },
+    flask: { connected: false, angleAligned: false, collisionDetected: false }
+  };
+}
+
+function initializeLevelLanes() {
+  gameState.activeLaneIndex = 0;
+  gameState.laneProgress = currentLevel().lanes.map(() => ({
+    pathway: createPathwayState(),
+    temperature: ambientTemperature,
+    elixirsProduced: 0,
+    elixirsCollected: 0,
+    completed: false
+  }));
+  gameState.temperature = ambientTemperature;
+  gameState.elixirsProduced = 0;
+  gameState.elixirsCollected = 0;
+  gameState.pathway = createPathwayState();
+  gameState.condensation.active = false;
+  gameState.condensation.progress = 0;
+  gameState.collection.active = false;
+  gameState.collection.progress = 0;
+}
+
+function saveActiveLaneProgress() {
+  const progress = gameState.laneProgress[gameState.activeLaneIndex];
+  if (!progress) return;
+
+  progress.pathway = gameState.pathway;
+  progress.temperature = gameState.temperature;
+  progress.elixirsProduced = gameState.elixirsProduced;
+  progress.elixirsCollected = gameState.elixirsCollected;
+  progress.completed = gameState.elixirsCollected >= currentLane().requiredElixirs;
+}
+
+function updateDualLanePanel() {
+  const lanes = currentLevel().lanes;
+  gameElements.dualLanePanel.hidden = lanes.length < 2;
+  if (lanes.length < 2) return;
+
+  saveActiveLaneProgress();
+  gameElements.laneCards.forEach((card, index) => {
+    const lane = lanes[index];
+    const progress = gameState.laneProgress[index];
+    if (!lane || !progress) {
+      card.hidden = true;
+      return;
+    }
+
+    card.hidden = false;
+    const isActive = index === gameState.activeLaneIndex;
+    const isComplete = progress.completed;
+    const state = isComplete ? "complete" : isActive ? "active" : "locked";
+    if (card.dataset.state !== state) card.dataset.state = state;
+    const laneName = card.querySelector(`#lane-name-${index}`);
+    if (laneName.textContent !== lane.name) laneName.textContent = lane.name;
+
+    let status;
+    if (isComplete) {
+      status = `Pure elixir isolated · ${progress.elixirsCollected}/${lane.requiredElixirs}`;
+    } else if (!isActive) {
+      status = `Waiting · target ${lane.targetTemperature}°C`;
+    } else if (!gameState.pathway.connected) {
+      status = `Align ${gameState.arms[lane.feedArmIndex].name} and ${gameState.arms[lane.flaskArmIndex].name}`;
+    } else if (gameState.collection.active) {
+      status = `Isolating pure elixir · ${Math.floor(gameState.collection.progress * 100)}%`;
+    } else if (gameState.condensation.active) {
+      status = `Condensing target · ${Math.floor(gameState.condensation.progress * 100)}%`;
+    } else if (gameState.elixirsProduced > gameState.elixirsCollected) {
+      status = "Drop produced · isolate it to finish this lane";
+    } else if (isTemperatureReady()) {
+      status = "Path aligned · flask ready to condense";
+    } else {
+      status = `Path aligned · tune flask to ${lane.targetTemperature}°C`;
+    }
+
+    const statusText = card.querySelector(`#lane-status-${index}`);
+    if (statusText.textContent !== status) statusText.textContent = status;
+    const percent = Math.round(
+      (progress.elixirsCollected
+        + (isActive && gameState.collection.active ? gameState.collection.progress : 0))
+      / lane.requiredElixirs * 100
+    );
+    const progressBar = card.querySelector(`#lane-progress-${index}`);
+    if (progressBar.getAttribute("aria-valuenow") !== String(progress.elixirsCollected)) {
+      progressBar.setAttribute("aria-valuenow", progress.elixirsCollected);
+    }
+    const progressText = `${progress.elixirsCollected} of ${lane.requiredElixirs} pure elixirs isolated`;
+    if (progressBar.getAttribute("aria-valuetext") !== progressText) {
+      progressBar.setAttribute("aria-valuetext", progressText);
+    }
+    const fill = card.querySelector(`#lane-progress-fill-${index}`);
+    if (fill.style.width !== `${percent}%`) fill.style.width = `${percent}%`;
+    if (isActive) card.setAttribute("aria-current", "step");
+    else card.removeAttribute("aria-current");
+  });
+}
+
 function updateNoise(deltaTime) {
   gameState.noise.level = Math.max(0, gameState.noise.level - noiseDecayRate * deltaTime);
   gameState.noise.age += deltaTime;
@@ -282,7 +487,7 @@ function updateNoise(deltaTime) {
 }
 
 function updateSentries(deltaTime) {
-  if (!scene.width || !scene.height) return;
+  if (!currentLevel().sentriesEnabled || !scene.width || !scene.height) return;
 
   const detectionRadius = Math.min(scene.width, scene.height) * sentryNoiseRadius;
   let fullyAlertedSentry = null;
@@ -328,6 +533,10 @@ function updateSentries(deltaTime) {
 }
 
 function updateSentryHud() {
+  const sentriesEnabled = currentLevel().sentriesEnabled;
+  gameElements.sentryPanel.hidden = !sentriesEnabled;
+  if (!sentriesEnabled) return;
+
   const mostAwareSentry = gameState.sentries.reduce(
     (highest, sentry) => sentry.awareness > highest.awareness ? sentry : highest,
     gameState.sentries[0]
@@ -378,7 +587,7 @@ function updateSentryHud() {
 }
 
 function emitNoise(intensity, position) {
-  if (!isGameActive()) return;
+  if (!isGameActive() || !currentLevel().sentriesEnabled) return;
 
   gameState.noise.level = Math.min(100, gameState.noise.level + intensity);
   gameState.noise.age = 0;
@@ -400,6 +609,8 @@ function emitArmAdjustmentNoise(armIndex) {
 }
 
 function updateRetrograde(deltaTime) {
+  if (!currentLevel().retrogradeEnabled) return;
+
   const retrograde = gameState.retrograde;
   retrograde.timeUntilReversal -= deltaTime;
   retrograde.reversalNoticeRemaining = Math.max(
@@ -421,7 +632,7 @@ function updateRetrograde(deltaTime) {
 }
 
 function isTemperatureReady() {
-  return Math.abs(gameState.temperature - currentLevel().targetTemperature) <= targetTolerance;
+  return Math.abs(gameState.temperature - currentLane().targetTemperature) <= getTemperatureTolerance();
 }
 
 function getTemperatureState(temperature) {
@@ -436,7 +647,7 @@ function updateTemperature(deltaTime) {
     gameState.temperature += condensationHeatingRate * deltaTime;
     gameState.passiveCoolingActive = false;
   } else if (gameState.passiveCoolingActive) {
-    const coolingTarget = Math.max(ambientTemperature, currentLevel().targetTemperature);
+    const coolingTarget = Math.max(ambientTemperature, currentLane().targetTemperature);
     if (gameState.temperature > coolingTarget) {
       gameState.temperature = Math.max(
         coolingTarget,
@@ -483,7 +694,8 @@ function updateArmControls() {
 function updateRetrogradeHud() {
   const isPlaying = gameState.state === GAME_STATES.PLAYING;
   const isPaused = gameState.state === GAME_STATES.PAUSED;
-  gameElements.retrogradeStatus.hidden = !isPlaying && !isPaused;
+  gameElements.retrogradeStatus.hidden =
+    !currentLevel().retrogradeEnabled || (!isPlaying && !isPaused);
   if (!isPlaying && !isPaused) return;
 
   const { direction, timeUntilReversal, reversalNoticeRemaining } = gameState.retrograde;
@@ -558,9 +770,10 @@ function getArmEndpoint(arm, angle, geometry) {
 }
 
 function getPuzzleSockets() {
+  const lane = currentLane();
   return {
-    feed: { x: scene.width * 0.34, y: scene.height * 0.25 },
-    flask: { x: scene.width * 0.71, y: scene.height * 0.48 }
+    feed: { x: scene.width * lane.feedSocket.x, y: scene.height * lane.feedSocket.y },
+    flask: { x: scene.width * lane.flaskSocket.x, y: scene.height * lane.flaskSocket.y }
   };
 }
 
@@ -589,28 +802,39 @@ function measureArmConnection(armIndex, socket, geometry) {
 
 function updatePathwayFeedback() {
   const { feedConnected, flaskConnected, connected, feed, flask } = gameState.pathway;
+  const lane = currentLane();
+  const feedArm = gameState.arms[lane.feedArmIndex];
+  const flaskArm = gameState.arms[lane.flaskArmIndex];
+  const lanePrefix = currentLevel().lanes.length > 1 ? `${lane.name} · ` : "";
   const state = connected ? "connected" : feedConnected || flaskConnected ? "partial" : "disconnected";
   gameElements.pathwayStatus.dataset.state = state;
   gameElements.pathwayTitle.textContent = connected
-    ? "Pathway aligned"
+    ? `${lanePrefix}Pathway aligned`
     : feedConnected
-      ? "Feed pipe connected"
+      ? `${lanePrefix}Feed pipe connected`
       : flaskConnected
-        ? "Flask connected"
-        : "Pathway disconnected";
+        ? `${lanePrefix}Receiver connected`
+        : `${lanePrefix}Pathway disconnected`;
 
   if (connected) {
-    gameElements.pathwayDetail.textContent = "Feed pipe → Inner arm → central hub → Middle arm → flask.";
+    gameElements.pathwayDetail.textContent =
+      `Feed → ${feedArm.name} arm → central hub → ${flaskArm.name} arm → receiver.`;
   } else if (feedConnected) {
-    gameElements.pathwayDetail.textContent = "Feed socket made. Align the Middle arm with the flask port.";
+    gameElements.pathwayDetail.textContent =
+      `Feed connected. Align the ${flaskArm.name} arm with the ${lane.name} receiver.`;
   } else if (flaskConnected) {
-    gameElements.pathwayDetail.textContent = "Flask port made. Align the Inner arm with the feed pipe.";
+    gameElements.pathwayDetail.textContent =
+      `Receiver connected. Align the ${feedArm.name} arm with the ${lane.name} feed.`;
   } else {
-    gameElements.pathwayDetail.textContent = "Align the Inner arm with the feed pipe and the Middle arm with the flask.";
+    gameElements.pathwayDetail.textContent =
+      `Align the ${feedArm.name} arm to the feed and the ${flaskArm.name} arm to the receiver.`;
   }
 
-  gameElements.feedConnectionStatus.textContent = getConnectionLabel("Feed", feed);
-  gameElements.flaskConnectionStatus.textContent = getConnectionLabel("Flask", flask);
+  const label = currentLevel().lanes.length > 1 ? lane.name.split(" ")[0] : "";
+  gameElements.feedConnectionStatus.textContent =
+    getConnectionLabel(label ? `${label} feed` : "Feed", feed);
+  gameElements.flaskConnectionStatus.textContent =
+    getConnectionLabel(label ? `${label} receiver` : "Flask", flask);
   gameElements.feedConnectionStatus.classList.toggle("is-connected", feedConnected);
   gameElements.flaskConnectionStatus.classList.toggle("is-connected", flaskConnected);
 }
@@ -625,8 +849,9 @@ function getConnectionLabel(label, connection) {
 function updatePathway() {
   const sockets = getPuzzleSockets();
   const geometry = getOrreryGeometry();
-  const feed = measureArmConnection(0, sockets.feed, geometry);
-  const flask = measureArmConnection(1, sockets.flask, geometry);
+  const lane = currentLane();
+  const feed = measureArmConnection(lane.feedArmIndex, sockets.feed, geometry);
+  const flask = measureArmConnection(lane.flaskArmIndex, sockets.flask, geometry);
   const nextPathway = {
     feedConnected: feed.connected,
     flaskConnected: flask.connected,
@@ -643,14 +868,15 @@ function updatePathway() {
     || previous.flask.angleAligned !== flask.angleAligned
     || previous.flask.collisionDetected !== flask.collisionDetected;
   gameState.pathway = nextPathway;
+  saveActiveLaneProgress();
 
   if (feedbackChanged) updatePathwayFeedback();
   if (connectionsChanged) updateHud();
 }
 
 function updateCondensationPanel() {
-  const level = currentLevel();
-  const requiredElixirs = level.requiredElixirs;
+  const lane = currentLane();
+  const requiredElixirs = lane.requiredElixirs;
   const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
   const condensationPercent = Math.floor(gameState.condensation.progress * 100);
   const collectionPercent = Math.floor(gameState.collection.progress * 100);
@@ -713,7 +939,7 @@ function updateCondensationPanel() {
     status = "Pure elixir produced · collect it to complete isolation.";
   } else if (!isTemperatureReady()) {
     state = "locked";
-    status = getTemperatureRange(level);
+    status = getTemperatureRange();
   } else {
     state = "ready";
     status = "Ready · activate the apparatus to condense vapor.";
@@ -726,7 +952,7 @@ function updateCondensationPanel() {
 }
 
 function activateApparatus() {
-  const level = currentLevel();
+  const lane = currentLane();
   const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
   if (isGameActive() && gameState.condensation.active) {
     gameState.condensation.active = false;
@@ -743,7 +969,7 @@ function activateApparatus() {
     || !isTemperatureReady()
     || pendingElixirs > 0
     || gameState.collection.active
-    || gameState.elixirsProduced >= level.requiredElixirs
+    || gameState.elixirsProduced >= lane.requiredElixirs
   ) return;
 
   gameState.condensation.active = true;
@@ -764,8 +990,8 @@ function collectPureElixir() {
 
   gameState.collection.active = true;
   gameState.collection.progress = 0;
-  emitNoise(34, { x: scene.width * 0.71, y: scene.height * 0.48 });
-  gameElements.message.textContent = "Isolating the pure elixir from the receiver.";
+  emitNoise(34, getPuzzleSockets().flask);
+  gameElements.message.textContent = `Isolating the ${currentLane().name} elixir.`;
   updateHud();
 }
 
@@ -786,16 +1012,18 @@ function updateCondensation(deltaTime) {
     gameState.condensation.progress + deltaTime / condensationDuration
   );
   updateCondensationPanel();
+  updateDualLanePanel();
   if (gameState.condensation.progress < 1) return;
 
-  const level = currentLevel();
+  const lane = currentLane();
   gameState.condensation.active = false;
   gameState.passiveCoolingActive = true;
   gameState.condensation.progress = 0;
   gameState.elixirsProduced += 1;
   gameState.progress.totalProducedElixirs += 1;
+  saveActiveLaneProgress();
   gameElements.message.textContent =
-    `Pure elixir produced: ${gameState.elixirsProduced} of ${level.requiredElixirs}. Collect it to isolate the drop.`;
+    `${lane.name}: pure elixir produced. Collect it to isolate this target.`;
   updateHud();
 }
 
@@ -815,23 +1043,49 @@ function updateCollection(deltaTime) {
     gameState.collection.progress + deltaTime / collectionDuration
   );
   updateCondensationPanel();
+  updateDualLanePanel();
   if (gameState.collection.progress < 1) return;
 
-  const level = currentLevel();
+  const lane = currentLane();
   gameState.collection.active = false;
   gameState.collection.progress = 0;
   gameState.elixirsCollected += 1;
   gameState.progress.totalCollectedElixirs += 1;
+  saveActiveLaneProgress();
 
-  if (gameState.elixirsCollected === level.requiredElixirs) {
+  if (gameState.elixirsCollected === lane.requiredElixirs) {
+    if (gameState.activeLaneIndex < currentLevel().lanes.length - 1) {
+      advanceToNextLane();
+      return;
+    }
+
     gameState.progress.levelsCompleted += 1;
-    gameElements.message.textContent = `${level.name} is complete. All elixirs are pure.`;
+    gameElements.message.textContent = `${currentLevel().name} is complete. Every target is pure.`;
     transitionTo(GAME_STATES.LEVEL_COMPLETED);
     return;
   }
 
   gameElements.message.textContent =
-    `Pure elixir isolated: ${gameState.elixirsCollected} of ${level.requiredElixirs}.`;
+    `Pure elixir isolated: ${gameState.elixirsCollected} of ${lane.requiredElixirs}.`;
+  updateHud();
+}
+
+function advanceToNextLane() {
+  const previousLane = currentLane();
+  gameState.activeLaneIndex += 1;
+  gameState.temperature = ambientTemperature;
+  gameState.elixirsProduced = 0;
+  gameState.elixirsCollected = 0;
+  gameState.passiveCoolingActive = false;
+  gameState.condensation.active = false;
+  gameState.condensation.progress = 0;
+  gameState.collection.active = false;
+  gameState.collection.progress = 0;
+  gameState.pathway = createPathwayState();
+  updatePathway();
+  updatePathwayFeedback();
+  gameElements.message.textContent =
+    `${previousLane.name} isolated. Calibrate ${currentLane().name} before the clock runs out.`;
   updateHud();
 }
 
@@ -880,21 +1134,86 @@ function rotateSelectedArm(direction) {
 
 function getObjectiveText(ready) {
   const level = currentLevel();
+  const lane = currentLane();
   const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
+
+  if (level.tutorial) {
+    const step = getTutorialStep();
+    if (step === 0) {
+      if (!gameState.pathway.feedConnected) {
+        return "Select Inner (1) and rotate it to connect the feed socket.";
+      }
+      return "Select Middle (2) and align it with the receiver flask.";
+    }
+    if (step === 1) return "Use Heat +4° or Cool −4° to reach 70–74°C.";
+    if (step === 2) {
+      return gameState.condensation.active
+        ? "Watch one drop condense; the flask warms while the condenser runs."
+        : "Activate the apparatus to condense one drop.";
+    }
+    if (step === 3) {
+      return gameState.collection.active
+        ? "Let the isolation transfer finish."
+        : "Collect the produced drop to isolate one pure elixir.";
+    }
+    return "Pure elixir isolated. Tutorial complete.";
+  }
+
+  if (level.lanes.length > 1) {
+    const laneStep = `Lane ${gameState.activeLaneIndex + 1} of ${level.lanes.length} · ${lane.name}: `;
+    if (!gameState.pathway.connected) {
+      return `${laneStep}align ${gameState.arms[lane.feedArmIndex].name} to the feed and ${gameState.arms[lane.flaskArmIndex].name} to the receiver.`;
+    }
+    if (gameState.collection.active) return `${laneStep}isolating the pure elixir.`;
+    if (gameState.condensation.active) return `${laneStep}condensing vapor into liquid.`;
+    if (pendingElixirs > 0) return `${laneStep}collect the drop to complete this target.`;
+    if (ready) return `${laneStep}activate the apparatus before the timer expires.`;
+    return `${laneStep}tune the flask to ${lane.targetTemperature}°C.`;
+  }
+
   if (!gameState.pathway.connected) {
     return pendingElixirs > 0
       ? "Realign the arms before collecting the produced elixir."
-      : "Align the arms to connect the feed pipe to the flask.";
+      : `Align the ${gameState.arms[lane.feedArmIndex].name} and ${gameState.arms[lane.flaskArmIndex].name} arms to connect the feed to the flask.`;
   }
   if (gameState.collection.active) return "Isolating a pure elixir for the level objective.";
   if (gameState.condensation.active) return "Vapor is condensing into liquid elixir.";
   if (pendingElixirs > 0) return "Collect the produced elixir to isolate it as pure.";
-  if (ready) {
-    return `Activate the apparatus to produce ${level.requiredElixirs - gameState.elixirsProduced} more elixir drops.`;
-  }
-  return gameState.temperature > level.targetTemperature + targetTolerance
-    ? `Cool the flask to ${level.targetTemperature}°C.`
-    : `Warm the flask to ${level.targetTemperature}°C.`;
+  if (ready) return `Activate the apparatus to produce ${lane.requiredElixirs - gameState.elixirsProduced} more elixir drops.`;
+  return gameState.temperature > lane.targetTemperature + getTemperatureTolerance()
+    ? `Cool the flask to ${lane.targetTemperature}°C.`
+    : `Warm the flask to ${lane.targetTemperature}°C.`;
+}
+
+function getTutorialStep() {
+  if (gameState.elixirsCollected >= currentLane().requiredElixirs) return 4;
+  if (gameState.elixirsProduced > gameState.elixirsCollected) return 3;
+  if (gameState.condensation.active) return 2;
+  if (!gameState.pathway.connected) return 0;
+  if (!isTemperatureReady()) return 1;
+  return 2;
+}
+
+function updateTutorialPanel() {
+  const isTutorial = currentLevel().tutorial;
+  gameElements.tutorialPanel.hidden = !isTutorial;
+  if (!isTutorial) return;
+
+  const step = getTutorialStep();
+  gameElements.tutorialCurrentStep.textContent = step === 4
+    ? "All four tutorial objectives complete"
+    : `Step ${step + 1} of 4 · ${[
+        "Align the alembic",
+        "Tune the flask",
+        "Condense one drop",
+        "Isolate the elixir"
+      ][step]}`;
+  gameElements.tutorialObjectives.forEach((objective, index) => {
+    const state = index < step ? "complete" : index === step ? "current" : "pending";
+    objective.dataset.state = state;
+    if (index === step) objective.setAttribute("aria-current", "step");
+    else objective.removeAttribute("aria-current");
+  });
 }
 
 function formatTime(seconds) {
@@ -905,6 +1224,7 @@ function formatTime(seconds) {
 
 function updateHud() {
   const level = currentLevel();
+  const lane = currentLane();
   const ready = isTemperatureReady();
   const pendingElixirs = gameState.elixirsProduced > gameState.elixirsCollected;
   const levelCount = levels.length;
@@ -930,17 +1250,26 @@ function updateHud() {
   );
   gameElements.temperatureFill.style.width =
     `${Math.min(gameState.temperature / maxTemperature * 100, 100)}%`;
-  gameElements.temperatureTarget.style.left = `${level.targetTemperature}%`;
+  gameElements.temperatureTarget.style.left = `${lane.targetTemperature}%`;
   gameElements.elixirCount.textContent = gameState.elixirsCollected;
-  gameElements.timer.textContent = formatTime(gameState.elapsed);
+  gameElements.elixirRequired.textContent = lane.requiredElixirs;
+  gameElements.elixirLabel.textContent =
+    level.lanes.length > 1 ? `${lane.name} elixir` : "Pure elixir collected";
+  gameElements.timerLabel.textContent = level.timeLimit ? "Time remaining" : "Experiment time";
+  gameElements.timer.textContent = formatTime(
+    level.timeLimit ? Math.max(0, level.timeLimit - gameState.levelElapsed) : gameState.elapsed
+  );
+  gameElements.temperatureLabel.textContent =
+    level.lanes.length > 1 ? `${lane.name} flask` : "Flask temperature";
   gameElements.elixirPips.forEach((pip, index) => {
+    pip.hidden = index >= lane.requiredElixirs;
     pip.classList.toggle("is-collected", index < gameState.elixirsCollected);
   });
 
   switch (gameState.state) {
     case GAME_STATES.MENU:
       gameElements.objective.textContent = getObjectiveText(ready);
-      gameElements.objectiveCaption.textContent = getTemperatureRange(level);
+      gameElements.objectiveCaption.textContent = getTemperatureRange();
       gameElements.statusText.textContent = "Standby";
       gameElements.status.dataset.state = "idle";
       break;
@@ -964,9 +1293,9 @@ function updateHud() {
         gameElements.objectiveCaption.textContent = "The apparatus is ready for another distillation";
         gameElements.statusText.textContent = "Ready to condense";
       } else {
-        gameElements.objectiveCaption.textContent = getTemperatureRange(level);
+        gameElements.objectiveCaption.textContent = getTemperatureRange();
         gameElements.statusText.textContent =
-          gameState.temperature > level.targetTemperature + targetTolerance
+          gameState.temperature > lane.targetTemperature + getTemperatureTolerance()
             ? "Cooling required"
             : "Warming";
       }
@@ -992,6 +1321,10 @@ function updateHud() {
         gameElements.objective.textContent = `Sentry ${gameState.alertedSentryId} became fully alerted. Restart the run.`;
         gameElements.objectiveCaption.textContent = "The sentries heard too much mechanical noise";
         gameElements.statusText.textContent = "Sentry alert";
+      } else if (gameState.gameOverReason === "timeout") {
+        gameElements.objective.textContent = "Time expired before both targets were isolated.";
+        gameElements.objectiveCaption.textContent = "Restart and complete both lanes more efficiently";
+        gameElements.statusText.textContent = "Time expired";
       } else {
         gameElements.objective.textContent = "The flask overheated. Restart the run.";
         gameElements.objectiveCaption.textContent = `The safe limit is below ${maxTemperature}°C`;
@@ -1026,7 +1359,7 @@ function updateHud() {
       || !ready
       || gameState.collection.active
       || gameState.elixirsProduced > gameState.elixirsCollected
-      || gameState.elixirsProduced >= level.requiredElixirs
+      || gameState.elixirsProduced >= lane.requiredElixirs
     ));
   gameElements.activateButtonLabel.textContent = gameState.condensation.active
     ? (gameState.state === GAME_STATES.PAUSED ? "Paused" : "Stop condenser")
@@ -1043,14 +1376,28 @@ function updateHud() {
     gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
   gameElements.pauseButton.textContent =
     gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
+  gameElements.retrogradeInstruction.hidden = !level.retrogradeEnabled;
+  gameElements.sentryInstruction.hidden = !level.sentriesEnabled;
+  if (level.tutorial && (gameState.state === GAME_STATES.MENU || isGameActive())) {
+    const step = getTutorialStep();
+    gameElements.objectiveCaption.textContent = `Step ${Math.min(step + 1, 4)} of 4 · ${getTemperatureRange()}`;
+  } else if (level.lanes.length > 1 && isGameActive()) {
+    gameElements.objectiveCaption.textContent =
+      `Lane ${gameState.activeLaneIndex + 1} of ${level.lanes.length} · ${getTemperatureRange()}`;
+  }
+  saveActiveLaneProgress();
+  updateTutorialPanel();
+  updateDualLanePanel();
   updateArmControls();
   updateRetrogradeHud();
   updateSentryHud();
   updateCondensationPanel();
 }
 
-function getTemperatureRange(level) {
-  return `Target range: ${level.targetTemperature - targetTolerance}–${level.targetTemperature + targetTolerance}°C`;
+function getTemperatureRange() {
+  const tolerance = getTemperatureTolerance();
+  const target = currentLane().targetTemperature;
+  return `Target range: ${target - tolerance}–${target + tolerance}°C`;
 }
 
 function isFinalLevel() {
@@ -1067,7 +1414,11 @@ function updateOverlay() {
     [GAME_STATES.MENU]: {
       eyebrow: "A new experiment",
       title: currentLevel().name,
-      description: `Align the Inner and Middle arms and tune to ${currentLevel().targetTemperature}°C. Condense each drop, then collect it to isolate three pure elixirs. Keep mechanical noise low: fully alert a sentry and the run ends.`,
+      description: currentLevel().tutorial
+        ? "A guided one-drop study. Align the arms, tune the flask to 72°C, condense one drop, and collect it to complete the tutorial. Retrograde drift and sentries are inactive."
+        : currentLevel().lanes.length > 1
+          ? "Isolate one pure elixir from each target lane. The 2:30 countdown is strict; arms reverse direction and sentries react to nearby machinery."
+          : `Align the ${currentLane().name} arms, tune to ${currentLane().targetTemperature}°C, and isolate ${currentLane().requiredElixirs} pure elixirs. Keep noise low and watch for retrograde reversals.`,
       action: "Begin experiment"
     },
     [GAME_STATES.PAUSED]: {
@@ -1090,11 +1441,21 @@ function updateOverlay() {
           action: "Continue to next level"
         },
     [GAME_STATES.GAME_OVER]: {
-      eyebrow: gameState.gameOverReason === "sentry" ? "The guards are awake" : "The apparatus is unstable",
-      title: gameState.gameOverReason === "sentry" ? "Sentry fully alerted" : "Flask overheated",
+      eyebrow: gameState.gameOverReason === "sentry"
+        ? "The guards are awake"
+        : gameState.gameOverReason === "timeout"
+          ? "The target window closed"
+          : "The apparatus is unstable",
+      title: gameState.gameOverReason === "sentry"
+        ? "Sentry fully alerted"
+        : gameState.gameOverReason === "timeout"
+          ? "Time expired"
+          : "Flask overheated",
       description: gameState.gameOverReason === "sentry"
         ? `Sentry ${gameState.alertedSentryId} reached full awareness. Reset the run and time your mechanical actions more carefully.`
-        : `The flask reached ${maxTemperature}°C. Reset the run and try a fresh calibration.`,
+        : gameState.gameOverReason === "timeout"
+          ? "Both target lanes must be isolated before the 2:30 countdown reaches zero. Reset and plan each alignment before making noisy adjustments."
+          : `The flask reached ${maxTemperature}°C. Reset the run and try a fresh calibration.`,
       action: "Reset run"
     },
     [GAME_STATES.RESTART]: {
@@ -1161,39 +1522,32 @@ function resetSentries() {
 
 function resetRun() {
   gameState.levelIndex = 0;
-  gameState.temperature = 20;
   gameState.passiveCoolingActive = false;
   resetSentries();
-  gameState.elixirsProduced = 0;
-  gameState.elixirsCollected = 0;
   gameState.elapsed = 0;
+  gameState.levelElapsed = 0;
   gameState.progress.levelsCompleted = 0;
   gameState.progress.totalProducedElixirs = 0;
   gameState.progress.totalCollectedElixirs = 0;
   gameState.lastDisplayedSecond = -1;
-  gameState.condensation.active = false;
-  gameState.condensation.progress = 0;
-  gameState.collection.active = false;
-  gameState.collection.progress = 0;
+  initializeLevelLanes();
   resetRetrograde();
   resetArmPositions();
   updatePathway();
+  updatePathwayFeedback();
 }
 
 function beginNextLevel() {
   gameState.levelIndex += 1;
-  gameState.temperature = 20;
   gameState.passiveCoolingActive = false;
-  gameState.elixirsProduced = 0;
-  gameState.elixirsCollected = 0;
-  gameState.condensation.active = false;
-  gameState.condensation.progress = 0;
-  gameState.collection.active = false;
-  gameState.collection.progress = 0;
+  gameState.levelElapsed = 0;
+  gameState.lastDisplayedSecond = -1;
+  initializeLevelLanes();
   resetSentries();
   resetRetrograde();
   resetArmPositions();
   updatePathway();
+  updatePathwayFeedback();
   transitionTo(GAME_STATES.PLAYING);
   gameElements.message.textContent = `${currentLevel().name} begins. Tune the flask.`;
   gameElements.pauseButton.focus();
@@ -1250,13 +1604,16 @@ function adjustTemperature(amount) {
 
   gameState.temperature = Math.max(0, Math.min(maxTemperature, gameState.temperature + amount));
   gameState.passiveCoolingActive =
-    amount < 0 && gameState.temperature > currentLevel().targetTemperature;
+    amount < 0 && gameState.temperature > currentLane().targetTemperature;
   if (gameState.temperature >= maxTemperature) {
     triggerOverheating();
     return;
   }
 
-  emitNoise(4, { x: scene.width * 0.29, y: scene.height * 0.49 });
+  emitNoise(4, {
+    x: scene.width * currentLane().sourceFlask.x,
+    y: scene.height * currentLane().sourceFlask.y
+  });
   gameElements.message.textContent = `Flask temperature: ${Math.floor(gameState.temperature)}°C.`;
   updateHud();
 }
@@ -1277,6 +1634,15 @@ function triggerSentryAlert(sentry) {
   gameState.alertedSentryId = sentry.id;
   gameState.noise.level = 100;
   gameElements.message.textContent = `Sentry ${sentry.id} has been fully alerted. Restart the run.`;
+  transitionTo(GAME_STATES.GAME_OVER);
+}
+
+function triggerTimeExpired() {
+  gameState.condensation.active = false;
+  gameState.collection.active = false;
+  gameState.passiveCoolingActive = false;
+  gameState.gameOverReason = "timeout";
+  gameElements.message.textContent = "The dual-lane countdown expired. Both targets must be isolated.";
   transitionTo(GAME_STATES.GAME_OVER);
 }
 
@@ -1931,14 +2297,17 @@ function drawOrrery(width, height, scale, elapsed) {
 
   const drawOrder = gameState.arms.map((arm, index) => index)
     .sort((first, second) => Number(first === gameState.selectedArm) - Number(second === gameState.selectedArm));
+  const lane = currentLane();
   drawOrder.forEach((index) => {
-    const connected = index === 0
+    const connected = index === lane.feedArmIndex
       ? gameState.pathway.feedConnected
-      : index === 1 && gameState.pathway.flaskConnected;
+      : index === lane.flaskArmIndex && gameState.pathway.flaskConnected;
     const arm = gameState.arms[index];
-    const motionActive = arm.retrogradeSpeed
+    const motionActive = currentLevel().retrogradeEnabled
+      && arm.retrogradeSpeed
       && (gameState.state === GAME_STATES.PLAYING || gameState.state === GAME_STATES.PAUSED);
-    const warning = gameState.retrograde.timeUntilReversal <= retrogradeWarningDuration;
+    const warning = currentLevel().retrogradeEnabled
+      && gameState.retrograde.timeUntilReversal <= retrogradeWarningDuration;
     drawArm(
       arm,
       geometry,
@@ -2016,10 +2385,11 @@ function drawConnectionSocket(x, y, scale, label, connected) {
 function drawVaporParticles(width, height, scale) {
   if (!gameState.condensation.active || !gameState.pathway.connected) return;
 
+  const lane = currentLane();
   const sockets = getPuzzleSockets();
   const geometry = getOrreryGeometry();
   const points = [
-    { x: width * 0.29, y: height * 0.49 - 15 * scale },
+    { x: width * lane.sourceFlask.x, y: height * lane.sourceFlask.y - 15 * scale },
     sockets.feed,
     { x: geometry.centerX, y: geometry.centerY },
     sockets.flask
@@ -2067,15 +2437,18 @@ function drawVaporParticles(width, height, scale) {
 function drawCollectionAnimation(width, height, scale) {
   if (!gameState.collection.active) return;
 
-  const startX = width * 0.71;
-  const startY = height * 0.48 - 12 * scale;
-  const targetX = width * 0.86;
+  const lane = currentLane();
+  const sockets = getPuzzleSockets();
+  const startX = sockets.flask.x;
+  const startY = sockets.flask.y - 12 * scale;
+  const targetX = width * (lane.receiverSide === "left" ? 0.14 : 0.86);
   const targetY = height * 0.65 - 8 * scale;
+  const controlX = lane.receiverSide === "left" ? width * 0.18 : width * 0.82;
 
   context.save();
   context.beginPath();
   context.moveTo(startX, startY);
-  context.quadraticCurveTo(width * 0.82, height * 0.53, targetX, targetY);
+  context.quadraticCurveTo(controlX, height * 0.53, targetX, targetY);
   context.setLineDash([7 * scale, 5 * scale]);
   context.lineDashOffset = -scene.elapsed * 14 * scale;
   context.strokeStyle = `rgba(255, 213, 132, ${0.42 + Math.sin(scene.elapsed * 8) * 0.12})`;
@@ -2138,19 +2511,20 @@ function drawCollectionAnimation(width, height, scale) {
 }
 
 function drawConnectionMarkers(scale) {
+  const lane = currentLane();
   const sockets = getPuzzleSockets();
   drawConnectionSocket(
     sockets.feed.x,
     sockets.feed.y,
     scale,
-    "FEED",
+    currentLevel().lanes.length > 1 ? `${lane.name.split(" ")[0]} FEED` : "FEED",
     gameState.pathway.feedConnected
   );
   drawConnectionSocket(
     sockets.flask.x,
     sockets.flask.y,
     scale,
-    "FLASK",
+    currentLevel().lanes.length > 1 ? `${lane.name.split(" ")[0]} RECEIVER` : "FLASK",
     gameState.pathway.flaskConnected
   );
 }
@@ -2188,6 +2562,32 @@ function render() {
     [width * 0.88, height * 0.61],
     [width * 0.8, height * 0.57]
   ], 5 * scale, scale);
+  if (currentLevel().lanes.length > 1) {
+    drawPipe([
+      [width * 0.29, height * 0.49],
+      [width * 0.25, height * 0.42],
+      [width * 0.25, height * 0.33],
+      [width * 0.34, height * 0.25]
+    ], 6 * scale, scale);
+    drawPipe([
+      [width * 0.71, height * 0.48],
+      [width * 0.75, height * 0.4],
+      [width * 0.75, height * 0.31],
+      [width * 0.66, height * 0.25]
+    ], 6 * scale, scale);
+    drawPipe([
+      [width * 0.12, height * 0.74],
+      [width * 0.12, height * 0.62],
+      [width * 0.2, height * 0.58],
+      [width * 0.27, height * 0.48]
+    ], 6 * scale, scale);
+    drawPipe([
+      [width * 0.88, height * 0.73],
+      [width * 0.88, height * 0.61],
+      [width * 0.8, height * 0.57],
+      [width * 0.71, height * 0.48]
+    ], 6 * scale, scale);
+  }
 
   drawGear(width * 0.12, height * 0.25, 48 * scale, 12, elapsed * 0.12, scale);
   drawGear(width * 0.88, height * 0.23, 39 * scale, 10, -elapsed * 0.16, scale);
@@ -2195,10 +2595,15 @@ function render() {
   drawGear(width * 0.85, height * 0.55, 30 * scale, 10, elapsed * 0.14, scale);
 
   drawWalkway(width, height, scale);
-  drawPatrolRoutes(width, height, scale);
-  drawNoiseWaves(width, height, scale);
+  if (currentLevel().sentriesEnabled) {
+    drawPatrolRoutes(width, height, scale);
+    drawNoiseWaves(width, height, scale);
+  }
   drawOrrery(width, height, scale, elapsed);
-  drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale, 0.36);
+  const lane = currentLane();
+  const isLeftReceiver = lane.receiverSide === "left";
+  const isLeftSource = lane.receiverSide === "right";
+  const inactiveFlaskColor = "rgba(218, 112, 71, 0.82)";
   const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
   const pendingFill = Math.max(
     0,
@@ -2208,13 +2613,32 @@ function render() {
     0.82,
     (pendingFill + (gameState.condensation.active ? gameState.condensation.progress : 0)) * 0.23
   );
-  drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale, receiverFill);
+  drawFlask(
+    width * 0.29,
+    height * 0.49,
+    66 * scale,
+    isLeftSource ? getLiquidColor(gameState.temperature) : inactiveFlaskColor,
+    elapsed,
+    scale,
+    isLeftReceiver ? receiverFill : 0.36
+  );
+  drawFlask(
+    width * 0.71,
+    height * 0.48,
+    72 * scale,
+    isLeftSource ? inactiveFlaskColor : getLiquidColor(gameState.temperature),
+    elapsed + 1.4,
+    scale,
+    isLeftReceiver ? 0.36 : receiverFill
+  );
   drawVaporParticles(width, height, scale);
   drawCollectionAnimation(width, height, scale);
   drawConnectionMarkers(scale);
 
   drawGear(width * 0.5, height * 0.7, 17 * scale, 8, -elapsed * 0.24, scale);
-  gameState.sentries.forEach((sentry) => drawSentry(sentry, width, height, scale));
+  if (currentLevel().sentriesEnabled) {
+    gameState.sentries.forEach((sentry) => drawSentry(sentry, width, height, scale));
+  }
 }
 
 function handleArmKeydown(event) {
@@ -2313,6 +2737,7 @@ canvas.addEventListener("pointerup", endArmDrag);
 canvas.addEventListener("pointercancel", endArmDrag);
 canvas.addEventListener("lostpointercapture", endArmDrag);
 
+initializeLevelLanes();
 updateHud();
 updateOverlay();
 window.addEventListener("resize", resizeCanvas);
