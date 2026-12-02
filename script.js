@@ -32,6 +32,8 @@ const gameElements = {
   pauseButton: document.querySelector("#pause-button"),
   armButtons: document.querySelectorAll(".arm-select"),
   armAngleReadout: document.querySelector("#arm-angle-readout"),
+  retrogradeStatus: document.querySelector("#retrograde-status"),
+  retrogradeMessage: document.querySelector("#retrograde-message"),
   pathwayStatus: document.querySelector("#pathway-status"),
   pathwayTitle: document.querySelector("#pathway-title"),
   pathwayDetail: document.querySelector("#pathway-detail"),
@@ -77,6 +79,8 @@ const levels = [
 ];
 const toRadians = (degrees) => degrees * Math.PI / 180;
 const startingArmAngles = [-80, 45, 165].map(toRadians);
+const retrogradeInterval = 12;
+const retrogradeWarningDuration = 3;
 const validTransitions = {
   [GAME_STATES.MENU]: [GAME_STATES.PLAYING],
   [GAME_STATES.PLAYING]: [
@@ -105,32 +109,43 @@ const gameState = {
   arms: [
     {
       label: "I",
+      name: "Inner",
       angle: startingArmAngles[0],
       targetAngle: startingArmAngles[0],
       minAngle: toRadians(-150),
       maxAngle: toRadians(-10),
       length: 0.63,
-      color: "#7fc8c0"
+      color: "#7fc8c0",
+      retrogradeSpeed: 0
     },
     {
       label: "II",
+      name: "Middle",
       angle: startingArmAngles[1],
       targetAngle: startingArmAngles[1],
       minAngle: toRadians(-25),
       maxAngle: toRadians(115),
       length: 0.77,
-      color: "#e5bd73"
+      color: "#e5bd73",
+      retrogradeSpeed: toRadians(2)
     },
     {
       label: "III",
+      name: "Outer",
       angle: startingArmAngles[2],
       targetAngle: startingArmAngles[2],
       minAngle: toRadians(95),
       maxAngle: toRadians(235),
       length: 0.98,
-      color: "#d78569"
+      color: "#d78569",
+      retrogradeSpeed: toRadians(2.5)
     }
   ],
+  retrograde: {
+    direction: 1,
+    timeUntilReversal: retrogradeInterval,
+    reversalNoticeRemaining: 0
+  },
   selectedArm: 0,
   draggingArm: null,
   draggingPointerId: null,
@@ -191,6 +206,7 @@ function update(deltaTime) {
         ? arm.targetAngle
         : arm.angle + difference * Math.min(deltaTime * armRotationSpeed, 1);
     });
+    updateRetrograde(deltaTime);
     gameState.elapsed += deltaTime;
     updateArmControls();
     const displayedSecond = Math.floor(gameState.elapsed);
@@ -208,6 +224,27 @@ function update(deltaTime) {
 
 function currentLevel() {
   return levels[gameState.levelIndex];
+}
+
+function updateRetrograde(deltaTime) {
+  const retrograde = gameState.retrograde;
+  retrograde.timeUntilReversal -= deltaTime;
+  retrograde.reversalNoticeRemaining = Math.max(
+    0,
+    retrograde.reversalNoticeRemaining - deltaTime
+  );
+  if (retrograde.timeUntilReversal <= 0) {
+    retrograde.direction *= -1;
+    retrograde.timeUntilReversal += retrogradeInterval;
+    retrograde.reversalNoticeRemaining = 2;
+  }
+
+  gameState.arms.forEach((arm) => {
+    if (!arm.retrogradeSpeed) return;
+    const drift = arm.retrogradeSpeed * retrograde.direction * deltaTime;
+    arm.angle = clampArmAngle(arm, arm.angle + drift);
+    arm.targetAngle = clampArmAngle(arm, arm.targetAngle + drift);
+  });
 }
 
 function isTemperatureReady() {
@@ -270,6 +307,43 @@ function updateArmControls() {
   });
 }
 
+function updateRetrogradeHud() {
+  const isPlaying = gameState.state === GAME_STATES.PLAYING;
+  const isPaused = gameState.state === GAME_STATES.PAUSED;
+  gameElements.retrogradeStatus.hidden = !isPlaying && !isPaused;
+  if (!isPlaying && !isPaused) return;
+
+  const { direction, timeUntilReversal, reversalNoticeRemaining } = gameState.retrograde;
+  const armNames = gameState.arms
+    .filter((arm) => arm.retrogradeSpeed)
+    .map((arm) => arm.name)
+    .join(" & ");
+  const directionLabel = direction > 0 ? "clockwise" : "counterclockwise";
+  const secondsUntilReversal = Math.ceil(timeUntilReversal);
+  const warning = timeUntilReversal <= retrogradeWarningDuration;
+  let message;
+  let state;
+
+  if (isPaused) {
+    message = `Paused · ${armNames} reversal in ${secondsUntilReversal}s`;
+    state = warning ? "warning" : "paused";
+  } else if (reversalNoticeRemaining > 0) {
+    message = `Direction reversed · ${armNames} now move ${directionLabel}`;
+    state = "changed";
+  } else if (warning) {
+    message = `Retrograde warning · ${armNames} reverse in ${secondsUntilReversal}s`;
+    state = "warning";
+  } else {
+    message = `${armNames} moving ${directionLabel} · reversal in ${secondsUntilReversal}s`;
+    state = "active";
+  }
+
+  gameElements.retrogradeStatus.dataset.state = state;
+  if (gameElements.retrogradeMessage.textContent !== message) {
+    gameElements.retrogradeMessage.textContent = message;
+  }
+}
+
 function selectArm(index) {
   if (!isGameActive() || index < 0 || index >= gameState.arms.length) return;
 
@@ -278,11 +352,15 @@ function selectArm(index) {
   updateArmControls();
 }
 
+function clampArmAngle(arm, angle) {
+  return Math.max(arm.minAngle, Math.min(arm.maxAngle, angle));
+}
+
 function setArmTarget(index, angle) {
   const arm = gameState.arms[index];
   let adjustedAngle = angle;
   if (arm.maxAngle > Math.PI && adjustedAngle < 0) adjustedAngle += Math.PI * 2;
-  arm.targetAngle = Math.max(arm.minAngle, Math.min(arm.maxAngle, adjustedAngle));
+  arm.targetAngle = clampArmAngle(arm, adjustedAngle);
   updateArmControls();
 }
 
@@ -780,6 +858,7 @@ function updateHud() {
   gameElements.pauseButton.textContent =
     gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
   updateArmControls();
+  updateRetrogradeHud();
   updateCondensationPanel();
 }
 
@@ -870,6 +949,12 @@ function resetArmPositions() {
   canvas.classList.remove("is-dragging");
 }
 
+function resetRetrograde() {
+  gameState.retrograde.direction = 1;
+  gameState.retrograde.timeUntilReversal = retrogradeInterval;
+  gameState.retrograde.reversalNoticeRemaining = 0;
+}
+
 function resetRun() {
   gameState.levelIndex = 0;
   gameState.temperature = 20;
@@ -885,6 +970,7 @@ function resetRun() {
   gameState.condensation.progress = 0;
   gameState.collection.active = false;
   gameState.collection.progress = 0;
+  resetRetrograde();
   resetArmPositions();
   updatePathway();
 }
@@ -899,6 +985,7 @@ function beginNextLevel() {
   gameState.condensation.progress = 0;
   gameState.collection.active = false;
   gameState.collection.progress = 0;
+  resetRetrograde();
   resetArmPositions();
   updatePathway();
   transitionTo(GAME_STATES.PLAYING);
@@ -1343,7 +1430,52 @@ function drawWalkway(width, height, scale) {
   context.stroke();
 }
 
-function drawArm(arm, geometry, scale, selected, connected) {
+function drawRetrogradeIndicator(arm, center, radius, scale, direction, warning) {
+  const indicatorRadius = Math.max(radius * 0.64, 18 * scale);
+  const halfArc = 0.24;
+  const startAngle = arm.angle - direction * halfArc;
+  const endAngle = arm.angle + direction * halfArc;
+  const pulse = warning ? 0.5 + 0.5 * Math.sin(scene.elapsed * 8) : 1;
+  const color = warning
+    ? `rgba(255, 119, 88, ${0.5 + pulse * 0.42})`
+    : "rgba(240, 197, 122, 0.76)";
+
+  context.save();
+  context.beginPath();
+  context.arc(center.x, center.y, indicatorRadius, startAngle, endAngle, direction < 0);
+  context.strokeStyle = color;
+  context.lineWidth = Math.max(1.5, 2 * scale);
+  context.stroke();
+
+  const arrowX = center.x + Math.cos(endAngle) * indicatorRadius;
+  const arrowY = center.y + Math.sin(endAngle) * indicatorRadius;
+  context.translate(arrowX, arrowY);
+  context.rotate(endAngle + direction * Math.PI / 2);
+  context.beginPath();
+  context.moveTo(5 * scale, 0);
+  context.lineTo(-3 * scale, -4 * scale);
+  context.lineTo(-1 * scale, 0);
+  context.lineTo(-3 * scale, 4 * scale);
+  context.closePath();
+  context.fillStyle = color;
+  context.fill();
+  context.restore();
+
+  if (!warning) return;
+  context.beginPath();
+  context.arc(
+    center.x + Math.cos(arm.angle) * radius,
+    center.y + Math.sin(arm.angle) * radius,
+    Math.max(4, 7 * scale) + (4 + pulse * 3) * scale,
+    0,
+    Math.PI * 2
+  );
+  context.strokeStyle = `rgba(255, 137, 101, ${0.38 + pulse * 0.5})`;
+  context.lineWidth = Math.max(1, 1.5 * scale);
+  context.stroke();
+}
+
+function drawArm(arm, geometry, scale, selected, connected, motionDirection, retrogradeWarning) {
   const endpoint = getArmEndpoint(arm, arm.angle, geometry);
   const center = { x: geometry.centerX, y: geometry.centerY };
   const radius = geometry.armRadius * arm.length;
@@ -1372,6 +1504,9 @@ function drawArm(arm, geometry, scale, selected, connected) {
   context.strokeStyle = connected ? "#dcffe2" : arm.color;
   context.lineWidth = Math.max(1, lineWidth * 0.28);
   context.stroke();
+  if (motionDirection) {
+    drawRetrogradeIndicator(arm, center, radius, scale, motionDirection, retrogradeWarning);
+  }
 
   const arrowDistance = Math.max(0, radius - 17 * scale);
   context.save();
@@ -1462,7 +1597,19 @@ function drawOrrery(width, height, scale, elapsed) {
     const connected = index === 0
       ? gameState.pathway.feedConnected
       : index === 1 && gameState.pathway.flaskConnected;
-    drawArm(gameState.arms[index], geometry, scale, index === gameState.selectedArm, connected);
+    const arm = gameState.arms[index];
+    const motionActive = arm.retrogradeSpeed
+      && (gameState.state === GAME_STATES.PLAYING || gameState.state === GAME_STATES.PAUSED);
+    const warning = gameState.retrograde.timeUntilReversal <= retrogradeWarningDuration;
+    drawArm(
+      arm,
+      geometry,
+      scale,
+      index === gameState.selectedArm,
+      connected,
+      motionActive ? gameState.retrograde.direction : 0,
+      warning
+    );
   });
 
   drawGear(centerX, centerY, 25 * scale, 12, elapsed * 0.12, scale);

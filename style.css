@@ -552,6 +552,54 @@ h1 span {
   font-variant-numeric: tabular-nums;
 }
 
+.retrograde-status {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgba(232, 189, 120, 0.24);
+  border-radius: 5px;
+  background: rgba(179, 129, 65, 0.1);
+  color: #e5c98d;
+  font-size: 0.62rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.retrograde-status[hidden] {
+  display: none;
+}
+
+.retrograde-indicator {
+  flex: 0 0 auto;
+  color: #f0c77e;
+  font-size: 0.9rem;
+}
+
+.retrograde-status[data-state="warning"] {
+  border-color: rgba(255, 132, 95, 0.7);
+  background: rgba(184, 70, 50, 0.2);
+  color: #ffd2be;
+  box-shadow: 0 0 12px rgba(238, 105, 75, 0.16);
+}
+
+.retrograde-status[data-state="warning"] .retrograde-indicator {
+  color: #ff9879;
+}
+
+.retrograde-status[data-state="changed"] {
+  border-color: rgba(151, 218, 172, 0.52);
+  background: rgba(71, 133, 95, 0.15);
+  color: #c5ebce;
+}
+
+.retrograde-status[data-state="paused"] {
+  border-color: rgba(184, 188, 200, 0.22);
+  background: rgba(114, 120, 137, 0.1);
+  color: #b6bac5;
+}
+
 .pathway-status {
   display: flex;
   min-height: 54px;
