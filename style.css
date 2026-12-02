@@ -609,6 +609,10 @@ h1 span {
   min-width: 86px;
 }
 
+.restart-button {
+  min-width: 86px;
+}
+
 .instructions-panel {
   display: grid;
   grid-template-columns: minmax(150px, 0.7fr) 2fr;
@@ -1110,6 +1114,32 @@ h1 span {
   text-align: center;
 }
 
+.game-overlay[data-state="victory"] {
+  background: rgba(8, 19, 17, 0.62);
+}
+
+.game-overlay[data-state="victory"] .overlay-card {
+  border-color: rgba(137, 213, 166, 0.72);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55), inset 0 0 28px rgba(104, 196, 137, 0.11);
+}
+
+.game-overlay[data-state="victory"] .overlay-card .eyebrow {
+  color: #a7e0b8;
+}
+
+.game-overlay[data-state="failure"] {
+  background: rgba(24, 10, 13, 0.68);
+}
+
+.game-overlay[data-state="failure"] .overlay-card {
+  border-color: rgba(230, 120, 103, 0.72);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), inset 0 0 28px rgba(204, 80, 71, 0.12);
+}
+
+.game-overlay[data-state="failure"] .overlay-card .eyebrow {
+  color: #f09a87;
+}
+
 .overlay-card .eyebrow {
   color: var(--accent);
 }
@@ -1225,7 +1255,7 @@ h1 span {
   .utility-controls {
     grid-column: span 2;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .instructions-panel {

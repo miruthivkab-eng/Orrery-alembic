@@ -34,6 +34,7 @@ const gameElements = {
   collectElixirButton: document.querySelector("#collect-elixir-button"),
   collectElixirButtonLabel: document.querySelector("#collect-elixir-button-label"),
   pauseButton: document.querySelector("#pause-button"),
+  restartButton: document.querySelector("#restart-button"),
   armButtons: document.querySelectorAll(".arm-select"),
   armAngleReadout: document.querySelector("#arm-angle-readout"),
   retrogradeStatus: document.querySelector("#retrograde-status"),
@@ -195,9 +196,10 @@ const validTransitions = {
   [GAME_STATES.PLAYING]: [
     GAME_STATES.PAUSED,
     GAME_STATES.LEVEL_COMPLETED,
-    GAME_STATES.GAME_OVER
+    GAME_STATES.GAME_OVER,
+    GAME_STATES.RESTART
   ],
-  [GAME_STATES.PAUSED]: [GAME_STATES.PLAYING],
+  [GAME_STATES.PAUSED]: [GAME_STATES.PLAYING, GAME_STATES.RESTART],
   [GAME_STATES.LEVEL_COMPLETED]: [GAME_STATES.PLAYING, GAME_STATES.RESTART],
   [GAME_STATES.GAME_OVER]: [GAME_STATES.RESTART],
   [GAME_STATES.RESTART]: [GAME_STATES.PLAYING]
@@ -1376,6 +1378,8 @@ function updateHud() {
     gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
   gameElements.pauseButton.textContent =
     gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
+  gameElements.restartButton.disabled =
+    gameState.state === GAME_STATES.MENU || gameState.state === GAME_STATES.RESTART;
   gameElements.retrogradeInstruction.hidden = !level.retrogradeEnabled;
   gameElements.sentryInstruction.hidden = !level.sentriesEnabled;
   if (level.tutorial && (gameState.state === GAME_STATES.MENU || isGameActive())) {
@@ -1405,6 +1409,13 @@ function isFinalLevel() {
 }
 
 function updateOverlay() {
+  gameElements.overlay.dataset.state =
+    gameState.state === GAME_STATES.LEVEL_COMPLETED
+      ? "victory"
+      : gameState.state === GAME_STATES.GAME_OVER
+        ? "failure"
+        : gameState.state;
+
   if (gameState.state === GAME_STATES.PLAYING) {
     gameElements.overlay.hidden = true;
     return;
@@ -1523,6 +1534,7 @@ function resetSentries() {
 function resetRun() {
   gameState.levelIndex = 0;
   gameState.passiveCoolingActive = false;
+  scene.elapsed = 0;
   resetSentries();
   gameState.elapsed = 0;
   gameState.levelElapsed = 0;
@@ -1535,6 +1547,16 @@ function resetRun() {
   resetArmPositions();
   updatePathway();
   updatePathwayFeedback();
+}
+
+function restartGame() {
+  if (gameState.state !== GAME_STATES.RESTART) {
+    transitionTo(GAME_STATES.RESTART);
+  }
+  resetRun();
+  transitionTo(GAME_STATES.PLAYING);
+  gameElements.message.textContent = "A fresh run begins.";
+  gameElements.pauseButton.focus();
 }
 
 function beginNextLevel() {
@@ -1568,20 +1590,16 @@ function handleOverlayAction() {
       break;
     case GAME_STATES.LEVEL_COMPLETED:
       if (isFinalLevel()) {
-        resetRun();
-        transitionTo(GAME_STATES.RESTART);
+        restartGame();
       } else {
         beginNextLevel();
       }
       break;
     case GAME_STATES.GAME_OVER:
-      resetRun();
-      transitionTo(GAME_STATES.RESTART);
+      restartGame();
       break;
     case GAME_STATES.RESTART:
-      transitionTo(GAME_STATES.PLAYING);
-      gameElements.message.textContent = "A fresh run begins.";
-      gameElements.pauseButton.focus();
+      restartGame();
       break;
     default:
       break;
@@ -2642,9 +2660,24 @@ function render() {
 }
 
 function handleArmKeydown(event) {
-  if (!isGameActive()) return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
 
   const key = event.key.toLowerCase();
+  if ((key === "p" || key === "escape")
+    && (gameState.state === GAME_STATES.PLAYING || gameState.state === GAME_STATES.PAUSED)) {
+    if (!event.repeat) togglePause();
+    event.preventDefault();
+    return;
+  }
+
+  if (key === "r" && gameState.state !== GAME_STATES.MENU) {
+    if (!event.repeat) restartGame();
+    event.preventDefault();
+    return;
+  }
+
+  if (!isGameActive()) return;
+
   const armIndex = Number(key) - 1;
   if (armIndex >= 0 && armIndex < gameState.arms.length) {
     selectArm(armIndex);
@@ -2721,6 +2754,7 @@ gameElements.coolButton.addEventListener("click", () => adjustTemperature(-4));
 gameElements.activateButton.addEventListener("click", activateApparatus);
 gameElements.collectElixirButton.addEventListener("click", collectPureElixir);
 gameElements.pauseButton.addEventListener("click", togglePause);
+gameElements.restartButton.addEventListener("click", restartGame);
 gameElements.overlayAction.addEventListener("click", handleOverlayAction);
 gameElements.armButtons.forEach((button, index) => {
   button.addEventListener("click", () => selectArm(index));
