@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111522">
+    <meta
+      name="description"
+      content="Orrery Alembic — a quiet puzzle among the stars."
+    >
+    <title>Orrery Alembic</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="game-header">
+        <div>
+          <p class="eyebrow">A celestial puzzle</p>
+          <h1>Orrery <span>Alembic</span></h1>
+        </div>
+        <p class="chapter-label">STUDY 01 <span aria-hidden="true">·</span> THE FIRST ALIGNMENT</p>
+      </header>
+
+      <section class="game-panel" aria-label="Game board">
+        <div class="board-heading">
+          <h2>Arrange the spheres</h2>
+          <p>Find harmony in the moving heavens.</p>
+        </div>
+        <div class="canvas-frame">
+          <canvas
+            id="game-canvas"
+            aria-label="Orrery Alembic puzzle game board"
+            role="img"
+          >
+            Your browser does not support HTML Canvas.
+          </canvas>
+        </div>
+        <footer class="game-footer">
+          <span class="game-status"><span class="status-dot"></span> A new orbit awaits</span>
+          <span class="footer-hint">The observatory is yours to explore</span>
+        </footer>
+      </section>
+      <p class="page-note">A small world in motion <span aria-hidden="true">✦</span></p>
+    </main>
+  </body>
+</html>
