@@ -38,7 +38,7 @@
           <div class="hud-card level-card">
             <span class="hud-label">Current level</span>
             <strong><span class="level-number" id="level-number">01</span> <span class="level-name" id="level-name">The First Alignment</span></strong>
-            <span class="level-progress" id="level-progress">0 / 3 studies complete · 0 drops</span>
+            <span class="level-progress" id="level-progress">0 / 3 studies complete · 0 produced / 0 isolated</span>
           </div>
           <div class="hud-card objective-card">
             <span class="hud-label">Objective</span>
@@ -54,11 +54,12 @@
             </div>
           </div>
           <div class="hud-card elixir-card">
-            <span class="hud-label">Elixir distilled</span>
+            <span class="hud-label">Pure elixir collected</span>
             <strong class="metric-value"><span id="elixir-count">0</span><span class="metric-unit">/ 3</span></strong>
             <span class="elixir-pips" aria-hidden="true">
               <i></i><i></i><i></i>
             </span>
+            <span class="elixir-production-status" id="elixir-production-status">0 produced · 0 awaiting isolation</span>
           </div>
           <div class="hud-card timer-card">
             <span class="hud-label">Experiment time</span>
@@ -75,9 +76,14 @@
               Heat <span aria-hidden="true">+</span>4°
             </button>
           </div>
-          <button class="control-button collect-button" id="activate-button" type="button" disabled>
-            <span aria-hidden="true">✦</span> <span id="activate-button-label">Activate apparatus</span>
-          </button>
+          <div class="apparatus-actions">
+            <button class="control-button collect-button" id="activate-button" type="button" disabled>
+              <span aria-hidden="true">✦</span> <span id="activate-button-label">Activate apparatus</span>
+            </button>
+            <button class="control-button secondary isolation-button" id="collect-elixir-button" type="button" disabled>
+              <span aria-hidden="true">◈</span> <span id="collect-elixir-button-label">Collect pure elixir</span>
+            </button>
+          </div>
           <div class="utility-controls">
             <button class="control-button utility-button" id="instructions-button" type="button" aria-expanded="false" aria-controls="instructions-panel">
               Instructions
@@ -122,24 +128,65 @@
           </div>
         </div>
 
-        <section class="condensation-panel" id="condensation-panel" data-state="idle" aria-label="Condensation progress">
+        <section class="condensation-panel" id="condensation-panel" data-state="idle" aria-label="Elixir production and collection progress">
           <div class="condensation-heading">
             <div>
-              <p class="eyebrow">Distillation cycle</p>
+              <p class="eyebrow">Distillation & isolation</p>
               <strong id="condensation-status">Align the arms and tune the flask to begin.</strong>
             </div>
-            <span id="condensation-progress-text">0 / 3 drops · 0% next drop</span>
           </div>
-          <div
-            class="condensation-track"
-            id="condensation-progress"
-            role="progressbar"
-            aria-label="Condensation progress"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow="0"
-          >
-            <span id="condensation-progress-fill"></span>
+          <div class="elixir-progress-list">
+            <div class="elixir-progress-item">
+              <div class="elixir-progress-labels">
+                <span>Produced</span>
+                <span id="production-progress-text">0 / 3 produced</span>
+              </div>
+              <div
+                class="condensation-track"
+                id="condensation-progress"
+                role="progressbar"
+                aria-label="Elixir production progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="condensation-progress-fill"></span>
+              </div>
+            </div>
+            <div class="elixir-progress-item">
+              <div class="elixir-progress-labels">
+                <span>Pure elixir collected</span>
+                <span id="collection-progress-text">0 / 3 isolated</span>
+              </div>
+              <div
+                class="condensation-track"
+                id="collection-progress"
+                role="progressbar"
+                aria-label="Pure elixir collection progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="collection-progress-fill"></span>
+              </div>
+            </div>
+            <div class="collection-transfer" id="collection-transfer" hidden>
+              <div class="elixir-progress-labels">
+                <span>Isolation animation</span>
+                <span id="collection-transfer-text">0%</span>
+              </div>
+              <div
+                class="condensation-track"
+                id="collection-transfer-progress"
+                role="progressbar"
+                aria-label="Current elixir isolation process"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="collection-transfer-fill"></span>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -152,7 +199,7 @@
             <li>Begin the experiment to start the clockwork. Each study has its own target.</li>
             <li>Connect the feed pipe to the receiver flask by aligning the Inner and Middle arms with their sockets.</li>
             <li>Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune the flask.</li>
-            <li>When the flask is in its golden range and the pathway is aligned, activate the apparatus. Each completed cycle condenses one drop into the receiver flask.</li>
+            <li>When the flask is in its golden range and the pathway is aligned, activate the apparatus to produce one drop. Collect it to isolate a pure elixir that counts toward the study.</li>
             <li>A temperature of <strong>100°C</strong> overheats the flask and ends the run.</li>
             <li>Drag an orrery arm or press <strong>1–3</strong> to select one and <strong>←/→</strong> or <strong>A/D</strong> to rotate it.</li>
           </ol>
@@ -170,7 +217,7 @@
             <div class="overlay-card">
               <p class="eyebrow" id="overlay-eyebrow">A new experiment</p>
               <h3 id="overlay-title">The First Alignment</h3>
-              <p id="overlay-description">Align the arms and tune the flask to 72°C. Activate the apparatus to condense three drops of celestial elixir.</p>
+              <p id="overlay-description">Align the arms and tune the flask to 72°C. Condense each drop, then collect it to isolate three pure elixirs.</p>
               <button class="control-button collect-button overlay-action" id="overlay-action" type="button">
                 Begin experiment
               </button>

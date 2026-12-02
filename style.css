@@ -285,6 +285,14 @@ h1 span {
   box-shadow: 0 0 8px rgba(232, 189, 120, 0.6);
 }
 
+.elixir-production-status {
+  display: block;
+  margin-top: 6px;
+  color: #a7a3a0;
+  font-size: 0.59rem;
+  line-height: 1.35;
+}
+
 .control-bar {
   display: flex;
   align-items: center;
@@ -294,10 +302,25 @@ h1 span {
 }
 
 .temperature-controls,
+.apparatus-actions,
 .utility-controls {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.apparatus-actions {
+  flex: 0 1 auto;
+}
+
+.isolation-button {
+  border-color: rgba(130, 195, 164, 0.38);
+  color: #c3e6d2;
+}
+
+.isolation-button span:first-child {
+  color: #9cddbb;
+  font-size: 1rem;
 }
 
 .control-button {
@@ -601,11 +624,34 @@ h1 span {
   line-height: 1.4;
 }
 
-#condensation-progress-text {
-  color: #a7aab2;
-  font-size: 0.65rem;
+.elixir-progress-list {
+  display: grid;
+  gap: 9px;
+}
+
+.elixir-progress-item,
+.collection-transfer {
+  display: grid;
+  gap: 5px;
+}
+
+.collection-transfer[hidden] {
+  display: none;
+}
+
+.elixir-progress-labels {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: #9da3b0;
+  font-size: 0.63rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.elixir-progress-labels span:last-child {
+  color: #d3c4a4;
   text-align: right;
-  white-space: nowrap;
 }
 
 .condensation-track {
@@ -626,8 +672,31 @@ h1 span {
   transition: width 120ms linear;
 }
 
+#condensation-progress-fill {
+  background: linear-gradient(90deg, #986f43, #e0b86f);
+  box-shadow: 0 0 9px rgba(224, 184, 111, 0.35);
+}
+
+#collection-progress > span,
+#collection-progress-fill {
+  background: linear-gradient(90deg, #668d79, #9ce2c0);
+  box-shadow: 0 0 9px rgba(127, 200, 192, 0.42);
+}
+
+#collection-transfer-progress > span {
+  background: linear-gradient(90deg, #7fc8c0, #9ce2c0 55%, #f0d496);
+}
+
 .condensation-panel[data-state="active"] .condensation-heading strong {
   color: #b2ebce;
+}
+
+.condensation-panel[data-state="isolating"] .condensation-heading strong {
+  color: #b7edc4;
+}
+
+.condensation-panel[data-state="pending"] .condensation-heading strong {
+  color: #f0d496;
 }
 
 .condensation-panel[data-state="complete"] .condensation-heading strong {
@@ -770,6 +839,20 @@ h1 span {
     grid-template-columns: 1fr 1fr;
   }
 
+  .apparatus-actions {
+    grid-column: span 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .apparatus-actions .control-button,
+  .apparatus-actions .collect-button {
+    grid-column: auto;
+    min-width: 0;
+    padding: 0 7px;
+    font-size: 0.68rem;
+  }
+
   .collect-button {
     grid-column: span 2;
   }
@@ -822,10 +905,6 @@ h1 span {
     align-items: flex-start;
     flex-direction: column;
     gap: 5px;
-  }
-
-  #condensation-progress-text {
-    text-align: left;
   }
 
   .board-heading {

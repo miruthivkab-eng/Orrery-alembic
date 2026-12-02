@@ -18,12 +18,15 @@ const gameElements = {
   temperatureTarget: document.querySelector(".temperature-target"),
   elixirCount: document.querySelector("#elixir-count"),
   elixirPips: document.querySelectorAll(".elixir-pips i"),
+  elixirProductionStatus: document.querySelector("#elixir-production-status"),
   timer: document.querySelector("#game-timer"),
   message: document.querySelector("#game-message"),
   heatButton: document.querySelector("#heat-button"),
   coolButton: document.querySelector("#cool-button"),
   activateButton: document.querySelector("#activate-button"),
   activateButtonLabel: document.querySelector("#activate-button-label"),
+  collectElixirButton: document.querySelector("#collect-elixir-button"),
+  collectElixirButtonLabel: document.querySelector("#collect-elixir-button-label"),
   pauseButton: document.querySelector("#pause-button"),
   armButtons: document.querySelectorAll(".arm-select"),
   armAngleReadout: document.querySelector("#arm-angle-readout"),
@@ -36,7 +39,14 @@ const gameElements = {
   condensationStatus: document.querySelector("#condensation-status"),
   condensationProgress: document.querySelector("#condensation-progress"),
   condensationProgressFill: document.querySelector("#condensation-progress-fill"),
-  condensationProgressText: document.querySelector("#condensation-progress-text"),
+  productionProgressText: document.querySelector("#production-progress-text"),
+  collectionProgress: document.querySelector("#collection-progress"),
+  collectionProgressFill: document.querySelector("#collection-progress-fill"),
+  collectionProgressText: document.querySelector("#collection-progress-text"),
+  collectionTransfer: document.querySelector("#collection-transfer"),
+  collectionTransferProgress: document.querySelector("#collection-transfer-progress"),
+  collectionTransferFill: document.querySelector("#collection-transfer-fill"),
+  collectionTransferText: document.querySelector("#collection-transfer-text"),
   instructionsButton: document.querySelector("#instructions-button"),
   instructionsPanel: document.querySelector("#instructions-panel"),
   overlay: document.querySelector("#game-overlay"),
@@ -81,11 +91,13 @@ const gameState = {
   state: GAME_STATES.MENU,
   levelIndex: 0,
   temperature: 20,
-  elixirs: 0,
+  elixirsProduced: 0,
+  elixirsCollected: 0,
   elapsed: 0,
   progress: {
     levelsCompleted: 0,
-    totalElixirs: 0
+    totalProducedElixirs: 0,
+    totalCollectedElixirs: 0
   },
   arms: [
     {
@@ -131,6 +143,10 @@ const gameState = {
     active: false,
     progress: 0
   },
+  collection: {
+    active: false,
+    progress: 0
+  },
   lastDisplayedSecond: -1,
   lastFrameTimestamp: null,
   animationFrameId: null
@@ -140,6 +156,7 @@ const orbitRadii = [0.19, 0.3, 0.41];
 const targetTolerance = 2;
 const maxTemperature = 100;
 const condensationDuration = 4;
+const collectionDuration = 1.25;
 const armRotationStep = toRadians(5);
 const armRotationSpeed = 10;
 
@@ -175,9 +192,9 @@ function update(deltaTime) {
     }
   }
   updatePathway();
-  if (gameState.condensation.active) {
-    updateCondensation(gameState.state === GAME_STATES.PLAYING ? deltaTime : 0);
-  }
+  const processDelta = gameState.state === GAME_STATES.PLAYING ? deltaTime : 0;
+  if (gameState.condensation.active) updateCondensation(processDelta);
+  if (gameState.collection.active) updateCollection(processDelta);
 }
 
 function currentLevel() {
@@ -340,35 +357,66 @@ function updatePathway() {
 function updateCondensationPanel() {
   const level = currentLevel();
   const requiredElixirs = level.requiredElixirs;
-  const cycleProgress = Math.floor(gameState.condensation.progress * 100);
-  const totalProgress = Math.round(
-    (gameState.elixirs + gameState.condensation.progress) / requiredElixirs * 100
+  const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
+  const condensationPercent = Math.floor(gameState.condensation.progress * 100);
+  const collectionPercent = Math.floor(gameState.collection.progress * 100);
+  const productionProgress = Math.round(
+    (gameState.elixirsProduced + gameState.condensation.progress) / requiredElixirs * 100
   );
-  const progressText = gameState.elixirs >= requiredElixirs
-    ? `${requiredElixirs} / ${requiredElixirs} drops · complete`
-    : `${gameState.elixirs} / ${requiredElixirs} drops · ${cycleProgress}% next drop`;
+  const isolatedProgress = Math.round(
+    (gameState.elixirsCollected + (gameState.collection.active ? gameState.collection.progress : 0))
+    / requiredElixirs * 100
+  );
+  const productionText = `${gameState.elixirsProduced} / ${requiredElixirs} produced`
+    + (gameState.condensation.active ? ` · ${condensationPercent}% next drop` : "");
+  const collectionText = `${gameState.elixirsCollected} / ${requiredElixirs} isolated`
+    + (pendingElixirs > 0 ? ` · ${pendingElixirs} ready` : "")
+    + (gameState.collection.active ? ` · ${collectionPercent}% transfer` : "");
 
-  gameElements.condensationProgress.setAttribute("aria-valuenow", totalProgress);
-  gameElements.condensationProgress.setAttribute("aria-valuetext", progressText);
-  gameElements.condensationProgressFill.style.width = `${totalProgress}%`;
-  if (gameElements.condensationProgressText.textContent !== progressText) {
-    gameElements.condensationProgressText.textContent = progressText;
-  }
+  gameElements.condensationProgress.setAttribute("aria-valuenow", productionProgress);
+  gameElements.condensationProgress.setAttribute("aria-valuetext", productionText);
+  gameElements.condensationProgressFill.style.width = `${productionProgress}%`;
+  gameElements.productionProgressText.textContent = productionText;
+  gameElements.collectionProgress.setAttribute("aria-valuenow", isolatedProgress);
+  gameElements.collectionProgress.setAttribute("aria-valuetext", collectionText);
+  gameElements.collectionProgressFill.style.width = `${isolatedProgress}%`;
+  gameElements.collectionProgressText.textContent = collectionText;
+  gameElements.collectionTransfer.hidden = !gameState.collection.active;
+  gameElements.collectionTransferProgress.setAttribute("aria-valuenow", collectionPercent);
+  gameElements.collectionTransferProgress.setAttribute(
+    "aria-valuetext",
+    `Elixir isolation ${collectionPercent}% complete`
+  );
+  gameElements.collectionTransferFill.style.width = `${collectionPercent}%`;
+  gameElements.collectionTransferText.textContent = `${collectionPercent}%`;
+  gameElements.elixirProductionStatus.textContent =
+    `${gameState.elixirsProduced} produced · ${pendingElixirs} awaiting isolation`;
 
   let state;
   let status;
-  if (gameState.condensation.active && gameState.state === GAME_STATES.PAUSED) {
+  if (gameState.collection.active && gameState.state === GAME_STATES.PAUSED) {
     state = "paused";
-    status = `Paused at ${cycleProgress}% · resume to continue condensing.`;
+    status = `Paused at ${collectionPercent}% · resume to isolate the elixir.`;
+  } else if (gameState.collection.active) {
+    state = "isolating";
+    status = "Isolating pure elixir from the receiver.";
+  } else if (gameState.condensation.active && gameState.state === GAME_STATES.PAUSED) {
+    state = "paused";
+    status = `Paused at ${condensationPercent}% · resume to continue condensing.`;
   } else if (gameState.condensation.active) {
     state = "active";
     status = "Vapor is flowing through the aligned orrery.";
-  } else if (gameState.elixirs >= requiredElixirs) {
+  } else if (gameState.elixirsCollected >= requiredElixirs) {
     state = "complete";
-    status = "The receiver holds all required elixir drops.";
+    status = "All required pure elixirs have been isolated.";
   } else if (!gameState.pathway.connected) {
     state = "locked";
-    status = "Align the arms to establish the vapor pathway.";
+    status = pendingElixirs > 0
+      ? "Realign the arms to collect the waiting elixir."
+      : "Align the arms to establish the vapor pathway.";
+  } else if (pendingElixirs > 0) {
+    state = "pending";
+    status = "Pure elixir produced · collect it to complete isolation.";
   } else if (!isTemperatureReady()) {
     state = "locked";
     status = getTemperatureRange(level);
@@ -385,6 +433,7 @@ function updateCondensationPanel() {
 
 function activateApparatus() {
   const level = currentLevel();
+  const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
   if (isGameActive() && gameState.condensation.active) {
     gameState.condensation.active = false;
     gameElements.message.textContent = "Condensation stopped. Your partial progress is preserved.";
@@ -396,11 +445,28 @@ function activateApparatus() {
     !isGameActive()
     || !gameState.pathway.connected
     || !isTemperatureReady()
-    || gameState.elixirs >= level.requiredElixirs
+    || pendingElixirs > 0
+    || gameState.collection.active
+    || gameState.elixirsProduced >= level.requiredElixirs
   ) return;
 
   gameState.condensation.active = true;
   gameElements.message.textContent = "The condenser is drawing vapor through the aligned arms.";
+  updateHud();
+}
+
+function collectPureElixir() {
+  const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
+  if (
+    !isGameActive()
+    || !gameState.pathway.connected
+    || pendingElixirs <= 0
+    || gameState.collection.active
+  ) return;
+
+  gameState.collection.active = true;
+  gameState.collection.progress = 0;
+  gameElements.message.textContent = "Isolating the pure elixir from the receiver.";
   updateHud();
 }
 
@@ -432,18 +498,46 @@ function updateCondensation(deltaTime) {
   const level = currentLevel();
   gameState.condensation.active = false;
   gameState.condensation.progress = 0;
-  gameState.elixirs += 1;
-  gameState.progress.totalElixirs += 1;
+  gameState.elixirsProduced += 1;
+  gameState.progress.totalProducedElixirs += 1;
+  gameElements.message.textContent =
+    `Pure elixir produced: ${gameState.elixirsProduced} of ${level.requiredElixirs}. Collect it to isolate the drop.`;
+  updateHud();
+}
 
-  if (gameState.elixirs === level.requiredElixirs) {
+function updateCollection(deltaTime) {
+  if (!gameState.collection.active) return;
+
+  if (!gameState.pathway.connected) {
+    gameState.collection.active = false;
+    gameState.collection.progress = 0;
+    gameElements.message.textContent = "The pathway broke. Realign the arms before isolating elixir.";
+    updateHud();
+    return;
+  }
+
+  gameState.collection.progress = Math.min(
+    1,
+    gameState.collection.progress + deltaTime / collectionDuration
+  );
+  updateCondensationPanel();
+  if (gameState.collection.progress < 1) return;
+
+  const level = currentLevel();
+  gameState.collection.active = false;
+  gameState.collection.progress = 0;
+  gameState.elixirsCollected += 1;
+  gameState.progress.totalCollectedElixirs += 1;
+
+  if (gameState.elixirsCollected === level.requiredElixirs) {
     gameState.progress.levelsCompleted += 1;
-    gameElements.message.textContent = `${level.name} is complete.`;
+    gameElements.message.textContent = `${level.name} is complete. All elixirs are pure.`;
     transitionTo(GAME_STATES.LEVEL_COMPLETED);
     return;
   }
 
   gameElements.message.textContent =
-    `Elixir condensed: ${gameState.elixirs} of ${level.requiredElixirs} drops.`;
+    `Pure elixir isolated: ${gameState.elixirsCollected} of ${level.requiredElixirs}.`;
   updateHud();
 }
 
@@ -492,10 +586,17 @@ function rotateSelectedArm(direction) {
 
 function getObjectiveText(ready) {
   const level = currentLevel();
-  if (!gameState.pathway.connected) return "Align the arms to connect the feed pipe to the flask.";
+  const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
+  if (!gameState.pathway.connected) {
+    return pendingElixirs > 0
+      ? "Realign the arms before collecting the produced elixir."
+      : "Align the arms to connect the feed pipe to the flask.";
+  }
+  if (gameState.collection.active) return "Isolating a pure elixir for the level objective.";
   if (gameState.condensation.active) return "Vapor is condensing into liquid elixir.";
+  if (pendingElixirs > 0) return "Collect the produced elixir to isolate it as pure.";
   if (ready) {
-    return `Activate the apparatus to condense ${level.requiredElixirs - gameState.elixirs} more elixir drops.`;
+    return `Activate the apparatus to produce ${level.requiredElixirs - gameState.elixirsProduced} more elixir drops.`;
   }
   return gameState.temperature > level.targetTemperature + targetTolerance
     ? `Cool the flask to ${level.targetTemperature}°C.`
@@ -511,6 +612,7 @@ function formatTime(seconds) {
 function updateHud() {
   const level = currentLevel();
   const ready = isTemperatureReady();
+  const pendingElixirs = gameState.elixirsProduced > gameState.elixirsCollected;
   const levelCount = levels.length;
   const levelNumber = String(gameState.levelIndex + 1).padStart(2, "0");
 
@@ -519,15 +621,16 @@ function updateHud() {
   gameElements.levelNumber.textContent = levelNumber;
   gameElements.levelName.textContent = level.name;
   gameElements.levelProgress.textContent =
-    `${gameState.progress.levelsCompleted} / ${levelCount} studies complete · ${gameState.progress.totalElixirs} drops`;
+    `${gameState.progress.levelsCompleted} / ${levelCount} studies complete · `
+    + `${gameState.progress.totalProducedElixirs} produced / ${gameState.progress.totalCollectedElixirs} isolated`;
   gameElements.temperature.textContent = gameState.temperature;
   gameElements.temperatureMeter.setAttribute("aria-valuenow", gameState.temperature);
   gameElements.temperatureFill.style.width = `${gameState.temperature}%`;
   gameElements.temperatureTarget.style.left = `${level.targetTemperature}%`;
-  gameElements.elixirCount.textContent = gameState.elixirs;
+  gameElements.elixirCount.textContent = gameState.elixirsCollected;
   gameElements.timer.textContent = formatTime(gameState.elapsed);
   gameElements.elixirPips.forEach((pip, index) => {
-    pip.classList.toggle("is-collected", index < gameState.elixirs);
+    pip.classList.toggle("is-collected", index < gameState.elixirsCollected);
   });
 
   switch (gameState.state) {
@@ -539,22 +642,30 @@ function updateHud() {
       break;
     case GAME_STATES.PLAYING:
       gameElements.objective.textContent = getObjectiveText(ready);
-      gameElements.objectiveCaption.textContent = !gameState.pathway.connected
-        ? "Complete both arm-to-socket connections"
-        : gameState.condensation.active
-          ? `${Math.floor(gameState.condensation.progress * 100)}% of this drop condensed`
-          : ready
-            ? "The apparatus is ready to condense"
-            : getTemperatureRange(level);
-      gameElements.statusText.textContent = gameState.condensation.active
-        ? "Condensing vapor"
-        : !gameState.pathway.connected
-          ? "Aligning pathway"
-          : ready
-            ? "Ready to condense"
-            : gameState.temperature > level.targetTemperature + targetTolerance
-              ? "Cooling required"
-              : "Warming";
+      if (!gameState.pathway.connected) {
+        gameElements.objectiveCaption.textContent = "Complete both arm-to-socket connections";
+        gameElements.statusText.textContent = "Aligning pathway";
+      } else if (gameState.collection.active) {
+        gameElements.objectiveCaption.textContent =
+          `${Math.floor(gameState.collection.progress * 100)}% of this elixir isolated`;
+        gameElements.statusText.textContent = "Isolating elixir";
+      } else if (gameState.condensation.active) {
+        gameElements.objectiveCaption.textContent =
+          `${Math.floor(gameState.condensation.progress * 100)}% of this drop condensed`;
+        gameElements.statusText.textContent = "Condensing vapor";
+      } else if (pendingElixirs) {
+        gameElements.objectiveCaption.textContent = "Collect the produced elixir to complete isolation";
+        gameElements.statusText.textContent = "Awaiting collection";
+      } else if (ready) {
+        gameElements.objectiveCaption.textContent = "The apparatus is ready for another distillation";
+        gameElements.statusText.textContent = "Ready to condense";
+      } else {
+        gameElements.objectiveCaption.textContent = getTemperatureRange(level);
+        gameElements.statusText.textContent =
+          gameState.temperature > level.targetTemperature + targetTolerance
+            ? "Cooling required"
+            : "Warming";
+      }
       gameElements.status.dataset.state = "active";
       break;
     case GAME_STATES.PAUSED:
@@ -589,19 +700,35 @@ function updateHud() {
   }
 
   gameElements.heatButton.disabled =
-    !isGameActive() || gameState.condensation.active || gameState.temperature >= maxTemperature;
+    !isGameActive()
+    || gameState.condensation.active
+    || gameState.collection.active
+    || gameState.temperature >= maxTemperature;
   gameElements.coolButton.disabled =
-    !isGameActive() || gameState.condensation.active || gameState.temperature <= 0;
+    !isGameActive()
+    || gameState.condensation.active
+    || gameState.collection.active
+    || gameState.temperature <= 0;
   gameElements.activateButton.disabled =
     !isGameActive()
     || (!gameState.condensation.active && (
       !gameState.pathway.connected
       || !ready
-      || gameState.elixirs >= level.requiredElixirs
+      || gameState.collection.active
+      || gameState.elixirsProduced > gameState.elixirsCollected
+      || gameState.elixirsProduced >= level.requiredElixirs
     ));
   gameElements.activateButtonLabel.textContent = gameState.condensation.active
     ? (gameState.state === GAME_STATES.PAUSED ? "Paused" : "Stop condenser")
     : "Activate apparatus";
+  gameElements.collectElixirButton.disabled =
+    !isGameActive()
+    || !gameState.pathway.connected
+    || gameState.elixirsProduced <= gameState.elixirsCollected
+    || gameState.collection.active;
+  gameElements.collectElixirButtonLabel.textContent = gameState.collection.active
+    ? "Isolating…"
+    : "Collect pure elixir";
   gameElements.pauseButton.disabled =
     gameState.state !== GAME_STATES.PLAYING && gameState.state !== GAME_STATES.PAUSED;
   gameElements.pauseButton.textContent =
@@ -628,13 +755,13 @@ function updateOverlay() {
     [GAME_STATES.MENU]: {
       eyebrow: "A new experiment",
       title: currentLevel().name,
-      description: `Align the Inner and Middle arms, tune the flask to ${currentLevel().targetTemperature}°C, then activate the apparatus to condense three drops of elixir.`,
+      description: `Align the Inner and Middle arms and tune to ${currentLevel().targetTemperature}°C. Condense each drop, then collect it to isolate three pure elixirs.`,
       action: "Begin experiment"
     },
     [GAME_STATES.PAUSED]: {
       eyebrow: "Clockwork suspended",
       title: "Experiment paused",
-      description: "Take a moment. Your temperature, condensation progress, elixir count, and timer are preserved.",
+      description: "Take a moment. Your temperature, produced elixirs, isolation progress, and timer are preserved.",
       action: "Resume experiment"
     },
     [GAME_STATES.LEVEL_COMPLETED]: isFinalLevel()
@@ -700,13 +827,17 @@ function resetArmPositions() {
 function resetRun() {
   gameState.levelIndex = 0;
   gameState.temperature = 20;
-  gameState.elixirs = 0;
+  gameState.elixirsProduced = 0;
+  gameState.elixirsCollected = 0;
   gameState.elapsed = 0;
   gameState.progress.levelsCompleted = 0;
-  gameState.progress.totalElixirs = 0;
+  gameState.progress.totalProducedElixirs = 0;
+  gameState.progress.totalCollectedElixirs = 0;
   gameState.lastDisplayedSecond = -1;
   gameState.condensation.active = false;
   gameState.condensation.progress = 0;
+  gameState.collection.active = false;
+  gameState.collection.progress = 0;
   resetArmPositions();
   updatePathway();
 }
@@ -714,9 +845,12 @@ function resetRun() {
 function beginNextLevel() {
   gameState.levelIndex += 1;
   gameState.temperature = 20;
-  gameState.elixirs = 0;
+  gameState.elixirsProduced = 0;
+  gameState.elixirsCollected = 0;
   gameState.condensation.active = false;
   gameState.condensation.progress = 0;
+  gameState.collection.active = false;
+  gameState.collection.progress = 0;
   resetArmPositions();
   updatePathway();
   transitionTo(GAME_STATES.PLAYING);
@@ -1387,6 +1521,79 @@ function drawVaporParticles(width, height, scale) {
   context.restore();
 }
 
+function drawCollectionAnimation(width, height, scale) {
+  if (!gameState.collection.active) return;
+
+  const startX = width * 0.71;
+  const startY = height * 0.48 - 12 * scale;
+  const targetX = width * 0.86;
+  const targetY = height * 0.65 - 8 * scale;
+
+  context.save();
+  context.beginPath();
+  context.moveTo(startX, startY);
+  context.quadraticCurveTo(width * 0.82, height * 0.53, targetX, targetY);
+  context.setLineDash([7 * scale, 5 * scale]);
+  context.lineDashOffset = -scene.elapsed * 14 * scale;
+  context.strokeStyle = `rgba(255, 213, 132, ${0.42 + Math.sin(scene.elapsed * 8) * 0.12})`;
+  context.lineWidth = Math.max(2, 2.4 * scale);
+  context.shadowColor = "#ffd46f";
+  context.shadowBlur = 12 * scale;
+  context.stroke();
+  context.setLineDash([]);
+
+  const collectionGlow = context.createRadialGradient(targetX, targetY, 1, targetX, targetY, 38 * scale);
+  collectionGlow.addColorStop(0, "rgba(255, 218, 132, 0.46)");
+  collectionGlow.addColorStop(1, "rgba(255, 194, 102, 0)");
+  context.fillStyle = collectionGlow;
+  context.beginPath();
+  context.arc(targetX, targetY, 38 * scale, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.arc(targetX, targetY, 21 * scale, 0, Math.PI * 2);
+  context.setLineDash([4 * scale, 3 * scale]);
+  context.strokeStyle = "rgba(255, 225, 163, 0.82)";
+  context.lineWidth = Math.max(1.3, 1.6 * scale);
+  context.stroke();
+  context.setLineDash([]);
+  context.restore();
+
+  drawFlask(
+    targetX,
+    targetY,
+    40 * scale,
+    "rgba(255, 216, 125, 0.9)",
+    scene.elapsed,
+    scale,
+    gameState.collection.progress * 0.7
+  );
+
+  context.save();
+  context.fillStyle = "rgba(255, 225, 156, 0.95)";
+  context.strokeStyle = "rgba(255, 208, 112, 0.65)";
+  context.lineWidth = Math.max(1.4, 1.6 * scale);
+  context.shadowColor = "#ffd46f";
+  context.shadowBlur = 10 * scale;
+  for (let index = 0; index < 9; index += 1) {
+    const emissionPoint = index / 9;
+    if (gameState.collection.progress < emissionPoint) continue;
+
+    const progress = (gameState.collection.progress - emissionPoint) / (1 - emissionPoint);
+    const x = startX + (targetX - startX) * progress;
+    const y = startY + (targetY - startY) * progress;
+    const radius = Math.max(2.2, (3.4 - index % 2 * 0.7) * scale);
+    context.globalAlpha = 0.55 + 0.35 * Math.sin(scene.elapsed * 8 + index);
+    context.beginPath();
+    context.moveTo(x - 10 * scale, y - 6 * scale);
+    context.lineTo(x, y);
+    context.stroke();
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.restore();
+}
+
 function drawConnectionMarkers(scale) {
   const sockets = getPuzzleSockets();
   drawConnectionSocket(
@@ -1447,9 +1654,18 @@ function render() {
   drawWalkway(width, height, scale);
   drawOrrery(width, height, scale, elapsed);
   drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale, 0.36);
-  const receiverFill = Math.min(0.82, (gameState.elixirs + gameState.condensation.progress) * 0.23);
+  const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
+  const pendingFill = Math.max(
+    0,
+    pendingElixirs - (gameState.collection.active ? gameState.collection.progress : 0)
+  );
+  const receiverFill = Math.min(
+    0.82,
+    (pendingFill + (gameState.condensation.active ? gameState.condensation.progress : 0)) * 0.23
+  );
   drawFlask(width * 0.71, height * 0.48, 72 * scale, "rgba(218, 112, 71, 0.82)", elapsed + 1.4, scale, receiverFill);
   drawVaporParticles(width, height, scale);
+  drawCollectionAnimation(width, height, scale);
   drawConnectionMarkers(scale);
 
   drawGear(width * 0.5, height * 0.7, 17 * scale, 8, -elapsed * 0.24, scale);
@@ -1533,6 +1749,7 @@ function scheduleGameLoop() {
 gameElements.heatButton.addEventListener("click", () => adjustTemperature(4));
 gameElements.coolButton.addEventListener("click", () => adjustTemperature(-4));
 gameElements.activateButton.addEventListener("click", activateApparatus);
+gameElements.collectElixirButton.addEventListener("click", collectPureElixir);
 gameElements.pauseButton.addEventListener("click", togglePause);
 gameElements.overlayAction.addEventListener("click", handleOverlayAction);
 gameElements.armButtons.forEach((button, index) => {
