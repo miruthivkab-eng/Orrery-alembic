@@ -680,6 +680,94 @@ h1 span {
   color: #b7edc4;
 }
 
+.sentry-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 9px 14px;
+  border: 1px solid rgba(126, 181, 153, 0.2);
+  border-radius: 7px;
+  background: rgba(15, 23, 28, 0.84);
+}
+
+.sentry-awareness-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.sentry-awareness-copy .eyebrow {
+  margin: 0;
+  color: #9eb8a9;
+  font-size: 0.58rem;
+}
+
+.sentry-awareness-copy strong {
+  color: #b5d8c0;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.sentry-awareness-copy > span:last-child {
+  color: #9298a9;
+  font-size: 0.62rem;
+}
+
+.sentry-awareness-track {
+  width: min(32%, 180px);
+  min-width: 90px;
+  height: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(174, 191, 176, 0.14);
+  border-radius: 999px;
+  background: #292e37;
+}
+
+.sentry-awareness-track > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #6bbcc6, #a5dbb0);
+  transition: width 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+.sentry-panel[data-state="noisy"] {
+  border-color: rgba(232, 189, 120, 0.38);
+}
+
+.sentry-panel[data-state="noisy"] .sentry-awareness-copy strong,
+.sentry-panel[data-state="suspicious"] .sentry-awareness-copy strong {
+  color: #f0d496;
+}
+
+.sentry-panel[data-state="noisy"] .sentry-awareness-track > span,
+.sentry-panel[data-state="suspicious"] .sentry-awareness-track > span {
+  background: linear-gradient(90deg, #d6a858, #f0c66f);
+  box-shadow: 0 0 8px rgba(240, 198, 111, 0.36);
+}
+
+.sentry-panel[data-state="suspicious"] {
+  border-color: rgba(240, 198, 111, 0.52);
+  background: rgba(50, 39, 23, 0.78);
+}
+
+.sentry-panel[data-state="alerted"] {
+  border-color: rgba(241, 111, 92, 0.65);
+  background: rgba(55, 27, 29, 0.84);
+}
+
+.sentry-panel[data-state="alerted"] .sentry-awareness-copy strong {
+  color: #ffa799;
+}
+
+.sentry-panel[data-state="alerted"] .sentry-awareness-track > span {
+  background: linear-gradient(90deg, #de845f, #f15c4b);
+  box-shadow: 0 0 9px rgba(241, 92, 75, 0.55);
+}
+
 .condensation-panel {
   display: grid;
   gap: 9px;
@@ -988,6 +1076,16 @@ h1 span {
 
   .pathway-connections {
     margin-left: 20px;
+  }
+
+  .sentry-panel {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sentry-awareness-track {
+    width: 100%;
   }
 
   .condensation-heading {

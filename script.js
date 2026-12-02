@@ -34,6 +34,11 @@ const gameElements = {
   armAngleReadout: document.querySelector("#arm-angle-readout"),
   retrogradeStatus: document.querySelector("#retrograde-status"),
   retrogradeMessage: document.querySelector("#retrograde-message"),
+  sentryPanel: document.querySelector("#sentry-panel"),
+  sentryAwareness: document.querySelector("#sentry-awareness"),
+  sentryAwarenessFill: document.querySelector("#sentry-awareness-fill"),
+  sentryAwarenessText: document.querySelector("#sentry-awareness-text"),
+  sentryNoiseText: document.querySelector("#sentry-noise-text"),
   pathwayStatus: document.querySelector("#pathway-status"),
   pathwayTitle: document.querySelector("#pathway-title"),
   pathwayDetail: document.querySelector("#pathway-detail"),
@@ -81,6 +86,26 @@ const toRadians = (degrees) => degrees * Math.PI / 180;
 const startingArmAngles = [-80, 45, 165].map(toRadians);
 const retrogradeInterval = 12;
 const retrogradeWarningDuration = 3;
+const sentryNoiseRadius = 0.46;
+const sentryNoiseThreshold = 24;
+const noiseDecayRate = 18;
+const sentryAwarenessGainRate = 46;
+const sentryAwarenessDecayRate = 12;
+const sentryPatrolSpeed = 0.075;
+const sentryPatrolRoutes = [
+  [
+    { x: 0.44, y: 0.7 },
+    { x: 0.46, y: 0.8 },
+    { x: 0.47, y: 0.91 },
+    { x: 0.43, y: 0.8 }
+  ],
+  [
+    { x: 0.56, y: 0.7 },
+    { x: 0.54, y: 0.8 },
+    { x: 0.53, y: 0.91 },
+    { x: 0.57, y: 0.8 }
+  ]
+];
 const validTransitions = {
   [GAME_STATES.MENU]: [GAME_STATES.PLAYING],
   [GAME_STATES.PLAYING]: [
@@ -98,6 +123,8 @@ const gameState = {
   levelIndex: 0,
   temperature: 20,
   passiveCoolingActive: false,
+  gameOverReason: null,
+  alertedSentryId: null,
   elixirsProduced: 0,
   elixirsCollected: 0,
   elapsed: 0,
@@ -145,6 +172,20 @@ const gameState = {
     direction: 1,
     timeUntilReversal: retrogradeInterval,
     reversalNoticeRemaining: 0
+  },
+  sentries: sentryPatrolRoutes.map((patrolPoints, index) => ({
+    id: index + 1,
+    x: patrolPoints[0].x,
+    y: patrolPoints[0].y,
+    patrolPoints,
+    waypointIndex: 1,
+    awareness: 0
+  })),
+  noise: {
+    level: 0,
+    age: 0,
+    position: { x: 0.5, y: 0.405 },
+    armAdjustmentCooldown: 0
   },
   selectedArm: 0,
   draggingArm: null,
@@ -200,21 +241,26 @@ function resizeCanvas() {
 function update(deltaTime) {
   if (gameState.state !== GAME_STATES.PAUSED) scene.elapsed += deltaTime;
   if (gameState.state === GAME_STATES.PLAYING) {
-    gameState.arms.forEach((arm) => {
-      const difference = arm.targetAngle - arm.angle;
-      arm.angle = Math.abs(difference) < 0.0005
-        ? arm.targetAngle
-        : arm.angle + difference * Math.min(deltaTime * armRotationSpeed, 1);
-    });
-    updateRetrograde(deltaTime);
-    gameState.elapsed += deltaTime;
-    updateArmControls();
-    const displayedSecond = Math.floor(gameState.elapsed);
-    if (displayedSecond !== gameState.lastDisplayedSecond) {
-      gameState.lastDisplayedSecond = displayedSecond;
-      updateHud();
+    updateNoise(deltaTime);
+    updateSentries(deltaTime);
+    if (gameState.state === GAME_STATES.PLAYING) {
+      gameState.arms.forEach((arm) => {
+        const difference = arm.targetAngle - arm.angle;
+        arm.angle = Math.abs(difference) < 0.0005
+          ? arm.targetAngle
+          : arm.angle + difference * Math.min(deltaTime * armRotationSpeed, 1);
+      });
+      updateRetrograde(deltaTime);
+      gameState.elapsed += deltaTime;
+      updateArmControls();
+      const displayedSecond = Math.floor(gameState.elapsed);
+      if (displayedSecond !== gameState.lastDisplayedSecond) {
+        gameState.lastDisplayedSecond = displayedSecond;
+        updateHud();
+      }
     }
   }
+  updateSentryHud();
   updatePathway();
   const processDelta = gameState.state === GAME_STATES.PLAYING ? deltaTime : 0;
   if (processDelta > 0) updateTemperature(processDelta);
@@ -224,6 +270,133 @@ function update(deltaTime) {
 
 function currentLevel() {
   return levels[gameState.levelIndex];
+}
+
+function updateNoise(deltaTime) {
+  gameState.noise.level = Math.max(0, gameState.noise.level - noiseDecayRate * deltaTime);
+  gameState.noise.age += deltaTime;
+  gameState.noise.armAdjustmentCooldown = Math.max(
+    0,
+    gameState.noise.armAdjustmentCooldown - deltaTime
+  );
+}
+
+function updateSentries(deltaTime) {
+  if (!scene.width || !scene.height) return;
+
+  const detectionRadius = Math.min(scene.width, scene.height) * sentryNoiseRadius;
+  let fullyAlertedSentry = null;
+  gameState.sentries.forEach((sentry) => {
+    const target = sentry.patrolPoints[sentry.waypointIndex];
+    const deltaX = (target.x - sentry.x) * scene.width;
+    const deltaY = (target.y - sentry.y) * scene.height;
+    const distance = Math.hypot(deltaX, deltaY);
+    const travel = sentryPatrolSpeed * Math.min(scene.width, scene.height) * deltaTime;
+
+    if (distance <= travel || distance === 0) {
+      sentry.x = target.x;
+      sentry.y = target.y;
+      sentry.waypointIndex = (sentry.waypointIndex + 1) % sentry.patrolPoints.length;
+    } else {
+      sentry.x += deltaX / distance * travel / scene.width;
+      sentry.y += deltaY / distance * travel / scene.height;
+    }
+
+    const noiseX = gameState.noise.position.x * scene.width;
+    const noiseY = gameState.noise.position.y * scene.height;
+    const sentryX = sentry.x * scene.width;
+    const sentryY = sentry.y * scene.height;
+    const noiseDistance = Math.hypot(sentryX - noiseX, sentryY - noiseY);
+    if (gameState.noise.level >= sentryNoiseThreshold && noiseDistance <= detectionRadius) {
+      const loudness = (gameState.noise.level - sentryNoiseThreshold) / (100 - sentryNoiseThreshold);
+      const proximity = 1 - noiseDistance / detectionRadius;
+      const gain = sentryAwarenessGainRate * loudness * (0.35 + proximity * 0.65);
+      sentry.awareness = Math.min(100, sentry.awareness + gain * deltaTime);
+    } else {
+      sentry.awareness = Math.max(0, sentry.awareness - sentryAwarenessDecayRate * deltaTime);
+    }
+
+    if (sentry.awareness >= 100 && !fullyAlertedSentry) {
+      sentry.awareness = 100;
+      fullyAlertedSentry = sentry;
+    }
+  });
+
+  if (fullyAlertedSentry) {
+    triggerSentryAlert(fullyAlertedSentry);
+  }
+}
+
+function updateSentryHud() {
+  const mostAwareSentry = gameState.sentries.reduce(
+    (highest, sentry) => sentry.awareness > highest.awareness ? sentry : highest,
+    gameState.sentries[0]
+  );
+  const awareness = Math.round(mostAwareSentry.awareness);
+  const noise = Math.round(gameState.noise.level);
+  let state = "quiet";
+  let status = "Sentries quiet";
+
+  if (awareness >= 100) {
+    state = "alerted";
+    status = `Sentry ${mostAwareSentry.id} fully alerted`;
+  } else if (awareness >= 70) {
+    state = "alerted";
+    status = `Sentry ${mostAwareSentry.id} close to full alert`;
+  } else if (awareness >= 30) {
+    state = "suspicious";
+    status = `Sentry ${mostAwareSentry.id} is suspicious`;
+  } else if (noise >= sentryNoiseThreshold) {
+    state = "noisy";
+    status = "Noise detected · keep the laboratory quiet";
+  }
+
+  const noiseText = `Noise ${noise} / 100 · Sentry ${mostAwareSentry.id} awareness ${awareness}%`;
+  const width = `${awareness}%`;
+  if (gameElements.sentryPanel.dataset.state !== state) {
+    gameElements.sentryPanel.dataset.state = state;
+  }
+  if (gameElements.sentryAwarenessText.textContent !== status) {
+    gameElements.sentryAwarenessText.textContent = status;
+  }
+  if (gameElements.sentryNoiseText.textContent !== noiseText) {
+    gameElements.sentryNoiseText.textContent = noiseText;
+  }
+  if (gameElements.sentryAwarenessFill.style.width !== width) {
+    gameElements.sentryAwarenessFill.style.width = width;
+  }
+  if (gameElements.sentryAwareness.getAttribute("aria-valuenow") !== String(awareness)) {
+    gameElements.sentryAwareness.setAttribute("aria-valuenow", awareness);
+  }
+  const ariaValueText = `${status} · ${awareness}% awareness · noise ${noise} of 100`;
+  if (gameElements.sentryAwareness.getAttribute("aria-valuetext") !== ariaValueText) {
+    gameElements.sentryAwareness.setAttribute(
+      "aria-valuetext",
+      ariaValueText
+    );
+  }
+}
+
+function emitNoise(intensity, position) {
+  if (!isGameActive()) return;
+
+  gameState.noise.level = Math.min(100, gameState.noise.level + intensity);
+  gameState.noise.age = 0;
+  if (position && scene.width && scene.height) {
+    gameState.noise.position = {
+      x: position.x / scene.width,
+      y: position.y / scene.height
+    };
+  }
+  updateSentryHud();
+}
+
+function emitArmAdjustmentNoise(armIndex) {
+  if (gameState.noise.armAdjustmentCooldown > 0) return;
+  gameState.noise.armAdjustmentCooldown = 0.25;
+  const geometry = getOrreryGeometry();
+  const arm = gameState.arms[armIndex];
+  emitNoise(18, getArmEndpoint(arm, arm.targetAngle, geometry));
 }
 
 function updateRetrograde(deltaTime) {
@@ -360,7 +533,11 @@ function setArmTarget(index, angle) {
   const arm = gameState.arms[index];
   let adjustedAngle = angle;
   if (arm.maxAngle > Math.PI && adjustedAngle < 0) adjustedAngle += Math.PI * 2;
+  const previousTarget = arm.targetAngle;
   arm.targetAngle = clampArmAngle(arm, adjustedAngle);
+  if (Math.abs(arm.targetAngle - previousTarget) > 0.0001) {
+    emitArmAdjustmentNoise(index);
+  }
   updateArmControls();
 }
 
@@ -554,6 +731,7 @@ function activateApparatus() {
   if (isGameActive() && gameState.condensation.active) {
     gameState.condensation.active = false;
     gameState.passiveCoolingActive = true;
+    emitNoise(28, getOrreryGeometry());
     gameElements.message.textContent = "Condensation stopped. Your partial progress is preserved.";
     updateHud();
     return;
@@ -570,6 +748,7 @@ function activateApparatus() {
 
   gameState.condensation.active = true;
   gameState.passiveCoolingActive = false;
+  emitNoise(62, getOrreryGeometry());
   gameElements.message.textContent = "The condenser is drawing vapor through the aligned arms.";
   updateHud();
 }
@@ -585,6 +764,7 @@ function collectPureElixir() {
 
   gameState.collection.active = true;
   gameState.collection.progress = 0;
+  emitNoise(34, { x: scene.width * 0.71, y: scene.height * 0.48 });
   gameElements.message.textContent = "Isolating the pure elixir from the receiver.";
   updateHud();
 }
@@ -808,9 +988,15 @@ function updateHud() {
       gameElements.status.dataset.state = "complete";
       break;
     case GAME_STATES.GAME_OVER:
-      gameElements.objective.textContent = "The flask overheated. Restart the run.";
-      gameElements.objectiveCaption.textContent = `The safe limit is below ${maxTemperature}°C`;
-      gameElements.statusText.textContent = "Overheated";
+      if (gameState.gameOverReason === "sentry") {
+        gameElements.objective.textContent = `Sentry ${gameState.alertedSentryId} became fully alerted. Restart the run.`;
+        gameElements.objectiveCaption.textContent = "The sentries heard too much mechanical noise";
+        gameElements.statusText.textContent = "Sentry alert";
+      } else {
+        gameElements.objective.textContent = "The flask overheated. Restart the run.";
+        gameElements.objectiveCaption.textContent = `The safe limit is below ${maxTemperature}°C`;
+        gameElements.statusText.textContent = "Overheated";
+      }
       gameElements.status.dataset.state = "game-over";
       break;
     case GAME_STATES.RESTART:
@@ -859,6 +1045,7 @@ function updateHud() {
     gameState.state === GAME_STATES.PAUSED ? "Resume" : "Pause";
   updateArmControls();
   updateRetrogradeHud();
+  updateSentryHud();
   updateCondensationPanel();
 }
 
@@ -880,7 +1067,7 @@ function updateOverlay() {
     [GAME_STATES.MENU]: {
       eyebrow: "A new experiment",
       title: currentLevel().name,
-      description: `Align the Inner and Middle arms and tune to ${currentLevel().targetTemperature}°C. Condense each drop, then collect it to isolate three pure elixirs.`,
+      description: `Align the Inner and Middle arms and tune to ${currentLevel().targetTemperature}°C. Condense each drop, then collect it to isolate three pure elixirs. Keep mechanical noise low: fully alert a sentry and the run ends.`,
       action: "Begin experiment"
     },
     [GAME_STATES.PAUSED]: {
@@ -903,9 +1090,11 @@ function updateOverlay() {
           action: "Continue to next level"
         },
     [GAME_STATES.GAME_OVER]: {
-      eyebrow: "The apparatus is unstable",
-      title: "Flask overheated",
-      description: `The flask reached ${maxTemperature}°C. Reset the run and try a fresh calibration.`,
+      eyebrow: gameState.gameOverReason === "sentry" ? "The guards are awake" : "The apparatus is unstable",
+      title: gameState.gameOverReason === "sentry" ? "Sentry fully alerted" : "Flask overheated",
+      description: gameState.gameOverReason === "sentry"
+        ? `Sentry ${gameState.alertedSentryId} reached full awareness. Reset the run and time your mechanical actions more carefully.`
+        : `The flask reached ${maxTemperature}°C. Reset the run and try a fresh calibration.`,
       action: "Reset run"
     },
     [GAME_STATES.RESTART]: {
@@ -955,10 +1144,26 @@ function resetRetrograde() {
   gameState.retrograde.reversalNoticeRemaining = 0;
 }
 
+function resetSentries() {
+  gameState.sentries.forEach((sentry) => {
+    sentry.x = sentry.patrolPoints[0].x;
+    sentry.y = sentry.patrolPoints[0].y;
+    sentry.waypointIndex = 1;
+    sentry.awareness = 0;
+  });
+  gameState.noise.level = 0;
+  gameState.noise.age = 0;
+  gameState.noise.position = { x: 0.5, y: 0.405 };
+  gameState.noise.armAdjustmentCooldown = 0;
+  gameState.gameOverReason = null;
+  gameState.alertedSentryId = null;
+}
+
 function resetRun() {
   gameState.levelIndex = 0;
   gameState.temperature = 20;
   gameState.passiveCoolingActive = false;
+  resetSentries();
   gameState.elixirsProduced = 0;
   gameState.elixirsCollected = 0;
   gameState.elapsed = 0;
@@ -985,6 +1190,7 @@ function beginNextLevel() {
   gameState.condensation.progress = 0;
   gameState.collection.active = false;
   gameState.collection.progress = 0;
+  resetSentries();
   resetRetrograde();
   resetArmPositions();
   updatePathway();
@@ -1050,6 +1256,7 @@ function adjustTemperature(amount) {
     return;
   }
 
+  emitNoise(4, { x: scene.width * 0.29, y: scene.height * 0.49 });
   gameElements.message.textContent = `Flask temperature: ${Math.floor(gameState.temperature)}°C.`;
   updateHud();
 }
@@ -1059,7 +1266,17 @@ function triggerOverheating() {
   gameState.condensation.active = false;
   gameState.passiveCoolingActive = false;
   gameState.collection.active = false;
+  gameState.gameOverReason = "overheat";
+  gameState.alertedSentryId = null;
   gameElements.message.textContent = "The flask overheated. The run has ended.";
+  transitionTo(GAME_STATES.GAME_OVER);
+}
+
+function triggerSentryAlert(sentry) {
+  gameState.gameOverReason = "sentry";
+  gameState.alertedSentryId = sentry.id;
+  gameState.noise.level = 100;
+  gameElements.message.textContent = `Sentry ${sentry.id} has been fully alerted. Restart the run.`;
   transitionTo(GAME_STATES.GAME_OVER);
 }
 
@@ -1428,6 +1645,127 @@ function drawWalkway(width, height, scale) {
   context.moveTo(width * 0.575, horizon);
   context.lineTo(width * 0.824, height);
   context.stroke();
+}
+
+function drawPatrolRoutes(width, height, scale) {
+  sentryPatrolRoutes.forEach((route) => {
+    context.beginPath();
+    route.forEach((point, index) => {
+      const x = point.x * width;
+      const y = point.y * height;
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.closePath();
+    context.setLineDash([4 * scale, 7 * scale]);
+    context.strokeStyle = "rgba(214, 174, 111, 0.3)";
+    context.lineWidth = Math.max(1, scale);
+    context.stroke();
+    context.setLineDash([]);
+
+    route.forEach((point) => {
+      context.beginPath();
+      context.arc(point.x * width, point.y * height, Math.max(1.5, 2.5 * scale), 0, Math.PI * 2);
+      context.fillStyle = "rgba(233, 195, 131, 0.42)";
+      context.fill();
+    });
+  });
+}
+
+function drawNoiseWaves(width, height, scale) {
+  if (gameState.noise.level < sentryNoiseThreshold) return;
+
+  const centerX = gameState.noise.position.x * width;
+  const centerY = gameState.noise.position.y * height;
+  const maxRadius = Math.min(width, height) * sentryNoiseRadius;
+  const phase = (gameState.noise.age * 0.65) % 1;
+  for (let index = 0; index < 3; index += 1) {
+    const progress = (phase + index / 3) % 1;
+    const radius = Math.max(1, progress * maxRadius);
+    context.beginPath();
+    context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    context.setLineDash([5 * scale, 8 * scale]);
+    context.strokeStyle = `rgba(237, 191, 113, ${(1 - progress) * gameState.noise.level / 240})`;
+    context.lineWidth = Math.max(1, 1.3 * scale);
+    context.stroke();
+  }
+  context.setLineDash([]);
+}
+
+function drawSentry(sentry, width, height, scale) {
+  const x = sentry.x * width;
+  const y = sentry.y * height;
+  const size = Math.max(scale, 0.72);
+  const awareness = sentry.awareness;
+  const alertColor = awareness >= 70
+    ? "#f06f5c"
+    : awareness >= 30
+      ? "#e8bd78"
+      : "#8bc5a8";
+
+  context.save();
+  context.beginPath();
+  context.ellipse(x, y + 1 * size, 8 * size, 2.5 * size, 0, 0, Math.PI * 2);
+  context.fillStyle = "rgba(5, 8, 14, 0.72)";
+  context.fill();
+
+  context.beginPath();
+  context.moveTo(x - 7 * size, y - 2 * size);
+  context.lineTo(x - 5 * size, y - 13 * size);
+  context.lineTo(x, y - 17 * size);
+  context.lineTo(x + 5 * size, y - 13 * size);
+  context.lineTo(x + 7 * size, y - 2 * size);
+  context.closePath();
+  context.fillStyle = "#24232a";
+  context.fill();
+  context.strokeStyle = "#a97843";
+  context.lineWidth = Math.max(1, size);
+  context.stroke();
+
+  context.beginPath();
+  context.arc(x, y - 17 * size, 4 * size, 0, Math.PI * 2);
+  context.fillStyle = "#c29a63";
+  context.fill();
+  context.beginPath();
+  context.moveTo(x - 5 * size, y - 19 * size);
+  context.lineTo(x, y - 24 * size);
+  context.lineTo(x + 5 * size, y - 19 * size);
+  context.closePath();
+  context.fillStyle = "#41352c";
+  context.fill();
+  context.strokeStyle = "#d4ad71";
+  context.stroke();
+
+  const lanternGlow = context.createRadialGradient(
+    x + 7 * size, y - 10 * size, 0,
+    x + 7 * size, y - 10 * size, 11 * size
+  );
+  lanternGlow.addColorStop(0, "rgba(255, 207, 116, 0.78)");
+  lanternGlow.addColorStop(1, "rgba(255, 207, 116, 0)");
+  context.fillStyle = lanternGlow;
+  context.fillRect(x - 4 * size, y - 21 * size, 22 * size, 22 * size);
+  context.beginPath();
+  context.arc(x + 7 * size, y - 10 * size, 2.5 * size, 0, Math.PI * 2);
+  context.fillStyle = "#f3c779";
+  context.fill();
+
+  const awarenessWidth = 24 * size;
+  const awarenessX = x - awarenessWidth / 2;
+  const awarenessY = y - 33 * size;
+  context.fillStyle = "rgba(8, 11, 18, 0.9)";
+  context.fillRect(awarenessX, awarenessY, awarenessWidth, 4 * size);
+  context.fillStyle = alertColor;
+  context.fillRect(awarenessX, awarenessY, awarenessWidth * awareness / 100, 4 * size);
+  context.beginPath();
+  context.arc(x, awarenessY - 5 * size, 4 * size, 0, Math.PI * 2);
+  context.fillStyle = `${alertColor}dd`;
+  context.fill();
+  context.fillStyle = "#171b24";
+  context.font = `bold ${6 * size}px 'Segoe UI', sans-serif`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(awareness >= 70 ? "!" : awareness >= 25 ? "?" : String(sentry.id), x, awarenessY - 5 * size);
+  context.restore();
 }
 
 function drawRetrogradeIndicator(arm, center, radius, scale, direction, warning) {
@@ -1857,6 +2195,8 @@ function render() {
   drawGear(width * 0.85, height * 0.55, 30 * scale, 10, elapsed * 0.14, scale);
 
   drawWalkway(width, height, scale);
+  drawPatrolRoutes(width, height, scale);
+  drawNoiseWaves(width, height, scale);
   drawOrrery(width, height, scale, elapsed);
   drawFlask(width * 0.29, height * 0.49, 66 * scale, getLiquidColor(gameState.temperature), elapsed, scale, 0.36);
   const pendingElixirs = gameState.elixirsProduced - gameState.elixirsCollected;
@@ -1874,6 +2214,7 @@ function render() {
   drawConnectionMarkers(scale);
 
   drawGear(width * 0.5, height * 0.7, 17 * scale, 8, -elapsed * 0.24, scale);
+  gameState.sentries.forEach((sentry) => drawSentry(sentry, width, height, scale));
 }
 
 function handleArmKeydown(event) {

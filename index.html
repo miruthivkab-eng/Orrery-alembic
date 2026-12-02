@@ -135,6 +135,26 @@
           </div>
         </div>
 
+        <section class="sentry-panel" id="sentry-panel" data-state="quiet" aria-label="Sentry awareness">
+          <div class="sentry-awareness-copy">
+            <span class="eyebrow">Sound watch</span>
+            <strong id="sentry-awareness-text">Sentries quiet</strong>
+            <span id="sentry-noise-text">Noise 0 / 100 · Sentry 1 awareness 0%</span>
+          </div>
+          <div
+            class="sentry-awareness-track"
+            id="sentry-awareness"
+            role="progressbar"
+            aria-label="Highest sentry awareness"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+            aria-valuetext="Sentries quiet · 0% awareness · noise 0 of 100"
+          >
+            <span id="sentry-awareness-fill"></span>
+          </div>
+        </section>
+
         <section class="condensation-panel" id="condensation-panel" data-state="idle" aria-label="Elixir production and collection progress">
           <div class="condensation-heading">
             <div>
@@ -207,6 +227,7 @@
             <li>Connect the feed pipe to the receiver flask by aligning the Inner and Middle arms with their sockets.</li>
             <li>The condenser warms the flask at <strong>2°C/s</strong>; when stopped, it cools toward the level target at 1.5°C/s. Use <strong>Heat +4°</strong> and <strong>Cool −4°</strong> to tune it.</li>
             <li>Arms II and III reverse every 12 seconds. The HUD countdown and glowing arm arcs warn 3 seconds ahead.</li>
+            <li>Sentries patrol the walkway and hear noise within 46% of the canvas's shorter edge. Repeated mechanical actions raise awareness; let noise fade or wait until the patrol is farther away. A fully alerted sentry ends the run.</li>
             <li>When the flask is in its golden range and the pathway is aligned, activate the apparatus to produce one drop. Collect it to isolate a pure elixir that counts toward the study.</li>
             <li>The meter is safe below 70°C, warning at 70°C, and critical at 90°C. Reaching <strong>100°C</strong> overheats the flask and ends the run.</li>
             <li>Drag an orrery arm or press <strong>1–3</strong> to select one and <strong>←/→</strong> or <strong>A/D</strong> to rotate it.</li>
